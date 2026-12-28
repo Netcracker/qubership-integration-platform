@@ -23,10 +23,11 @@ The publisher adds the `documentation` label to each new documentation PR. Set `
 | `AGENT_DOCS_PROJECT_NUMBER` | The number of the project linked to the issue. Defaults to `12`. |
 | `AGENT_DOCS_PUBLISHER_LOGIN` | Publisher login for the single-PAT and GitHub App configurations. |
 | `AGENT_ALLOWED_ACTORS` | Comma-separated GitHub logins allowed to run the workflow and publish. |
+| `AGENT_DOCS_JEV_MODEL` | Optional classifier version for documentation, such as `typesafe/jev-1.16` (default). The issue triage workflow uses its own setting. |
 | `AGENT_DOCS_MODEL` | OpenRouter model for the documentation author. Defaults to `openrouter/openai/gpt-6-luna`. |
 | `AGENT_DOCS_EFFORT` | Reasoning effort for the documentation author. Defaults to `medium`. |
 
-Set the `OPENROUTER_API_KEY` secret for `run`. Jev classifies the prepared packet and can complete an automatic no-change decision. Routes that need an author start one OpenCode 2.2.6 session through a loopback relay. In that session, the author assesses the issue, edits help when needed, and runs the documentation checks.
+Set the `OPENROUTER_API_KEY` secret for `run`. Jev classifies the prepared packet and can complete an automatic no-change decision. Routes that need an author start one OpenCode 2.6.7 session through a loopback relay. In that session, the author assesses the issue, edits help when needed, and runs the documentation checks.
 
 Choose one GitHub credential mode.
 

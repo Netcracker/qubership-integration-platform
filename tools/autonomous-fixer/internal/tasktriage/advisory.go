@@ -45,7 +45,7 @@ func advisoryPhase(phase string) bool {
 
 func policyVersion(phase string) string {
 	if phase == "pre-ready" {
-		return "engineering-advice-v2"
+		return "engineering-advice-v3"
 	}
 	if phase == "coverage-evidence" {
 		return advisoryVersion
@@ -57,10 +57,16 @@ func buildAdvisory(p Packet) (jev.Request, error) {
 	if strings.TrimSpace(p.TaskID) == "" {
 		return jev.Request{}, fmt.Errorf("advice requires a task identity")
 	}
+	model := archivedModel
 	state := map[string]any{}
 	questions := map[string]jev.Question{}
 	switch p.Phase {
 	case "pre-ready":
+		var err error
+		model, err = jev.PinnedModel(p.PreReadyModel)
+		if err != nil {
+			return jev.Request{}, fmt.Errorf("invalid pre_ready_model (packet or AGENT_TRIAGE_JEV_MODEL): %w", err)
+		}
 		if strings.TrimSpace(p.Task) == "" {
 			return jev.Request{}, fmt.Errorf("pre-ready advice requires an issue snapshot")
 		}
@@ -73,10 +79,18 @@ func buildAdvisory(p Packet) (jev.Request, error) {
 			scope = "Consider the issue snapshot, explicitly known access, and the repository facts."
 			repositoryGuidance = " Use repository facts to check the reported entry point. Choose diagnose if the named command or form has no clear counterpart among the relevant declared commands. The excerpt can omit declarations, and a menu label can differ from a command title. An engineer can trace that path. When the repository confirms the named configuration or schema field, a minimal input, user action, and observable expected output are enough for ready, even if the original archive is private. Ordinary reproduction is part of implementation. A matching identifier alone settles neither a behavior decision nor which files a destructive action owns."
 		}
-		questions["next_step"] = choice("Choose the next step before marking this engineering issue ready for implementation. "+scope+" A missing root cause, file name, test, or script is normal work if the desired behavior and product surface are bounded. Choose diagnose when an observable probe or source inspection would narrow an uncertain symptom or integration boundary before someone can commit to a fix. Ask for information only when it would change the actionable next step and the team cannot establish it with the available sources or an authorized probe."+repositoryGuidance, map[string]string{
-			"ready":        "The requested behavior or defect is concrete enough for ordinary reproduction and implementation work.",
+		questions["next_step"] = choice("Choose the next step before marking this engineering issue ready for implementation. "+
+			"Ready means the issue provides an observable acceptance criterion or an unambiguous change with a checkable result. "+
+			"A short title can suffice for a specific UI action or a precise upgrade. "+
+			"A feature name alone does not establish a retry policy, access boundary, migration contract, or the intended outcome. "+
+			"Do not infer missing product decisions. If an unknown can be resolved by inspecting this repository or an authorized experiment, choose diagnose. "+
+			"If the only way forward requires an external fact or owner decision, choose request_info. "+scope+
+			" A missing root cause, file name, test, or script is normal work if the desired behavior and product surface are bounded. "+
+			"Choose diagnose when an observable probe or source inspection would narrow an uncertain symptom or integration boundary before someone can commit to a fix. "+
+			"Ask for information only when it would change the actionable next step and the team cannot establish it with the available sources or an authorized probe."+repositoryGuidance, map[string]string{
+			"ready":        "The requested result is concrete and testable, with no unresolved decision that would change implementation. Ordinary reproduction is enough.",
 			"diagnose":     "Begin a bounded investigation. Its result is needed before choosing a fix, or the issue requests diagnosis within known access.",
-			"request_info": "A required owner decision or inaccessible external fact prevents useful first work toward the requested deliverable.",
+			"request_info": "A missing external input, unavailable contract or undecided product requirement blocks the requested work. No useful local investigation can substitute for it.",
 			"uncertain":    "The snapshot leaves several next steps defensible.",
 		})
 		questions["missing_information"] = choice("If a specific external fact or decision prevents useful first work, identify its kind. Use none when an engineer can start with a bounded diagnosis or ordinary reproduction. Lack of a root cause is never a missing owner fact.", map[string]string{
@@ -110,7 +124,7 @@ func buildAdvisory(p Packet) (jev.Request, error) {
 		}
 		state["coverage_cases"] = rows
 	}
-	return jev.Request{Model: jev.DefaultModel, State: state, Questions: questions}, nil
+	return jev.Request{Model: model, State: state, Questions: questions}, nil
 }
 
 func coverageQuestion(index int) string { return fmt.Sprintf("case_%d", index+1) }
@@ -120,10 +134,18 @@ func selectAdvisory(p Packet, r jev.Response) Selection {
 		s := Selection{PreReadyAction: "uncertain", MissingInformation: "uncertain"}
 		cleanTask, _ := searchEvidence(p.Task)
 		if len(p.Limitations) == 0 && len(p.Task) <= intakeIssueLimit && len(p.Context) <= adviceExcerptLimit && strings.TrimSpace(cleanTask) != "" {
-			if a := r.Answers["next_step"]; accepted(a, .70, .30) {
-				s.PreReadyAction = a.Choice
+			a := r.Answers["next_step"]
+			const margin = .30
+			threshold := .70
+			if a.Choice == "ready" {
+				threshold = .75
 			}
-			if a := r.Answers["missing_information"]; accepted(a, .70, .30) {
+			if accepted(a, threshold, margin) {
+				s.PreReadyAction = a.Choice
+			} else if a.Choice == "ready" && accepted(a, 0, margin) {
+				s.LeansReady = true
+			}
+			if a := r.Answers["missing_information"]; accepted(a, .70, margin) {
 				s.MissingInformation = a.Choice
 			}
 		}

@@ -39,6 +39,9 @@ func run(ctx context.Context, args []string) error {
 	if e = json.Unmarshal(b, &p); e != nil {
 		return e
 	}
+	if override := os.Getenv("AGENT_TRIAGE_JEV_MODEL"); p.Phase == "pre-ready" && override != "" {
+		p.PreReadyModel = override
+	}
 	if *source != "" && p.Phase == "intake" {
 		p, e = tasktriage.Discover(ctx, *source, p)
 		if e != nil {

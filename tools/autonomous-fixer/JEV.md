@@ -1,6 +1,6 @@
 # Jev documentation classification
 
-The local classifier uses OpenRouter's Decisions API with `typesafe/jev-1.14`. It returns a typed documentation-impact prediction, probabilities, provider confidence when available, the served model ID, input/output tokens, reported USD cost, and request duration. It uses the standard Go HTTP client, with no SDK dependency.
+The local classifier uses OpenRouter's Decisions API with `typesafe/jev-1.16` by default. Pass `--model` to `cmd/jev` to test another pinned version. The documentation worker reads `AGENT_DOCS_JEV_MODEL`. It returns a typed documentation-impact prediction, probabilities, provider confidence when available, the served model ID, input/output tokens, reported USD cost, and request duration. It uses the standard Go HTTP client, with no SDK dependency.
 
 The command runs in **shadow mode**. `effective_route` remains `observe_only`, including when Jev says that documentation is unnecessary. It performs no GitHub operation, starts no coding model, and does not change the current product work cycle. The local worker can consume this report through an explicit routing configuration. It does not require a second model review for every negative classification.
 
@@ -150,7 +150,7 @@ Manual expectations also need verification. In the development set, refresh and 
 
 Local tests use fake classifiers and HTTP servers. They cover wire format, authentication without disclosure, redirects, HTTP errors, malformed or inconsistent choice responses, missing usage, incomplete evidence, immutable output directories, and shadow routing. The existing module suite covers the implementation; no product end-to-end case is needed for this HTTP adapter and decision policy.
 
-- [OpenRouter Jev model](https://openrouter.ai/typesafe/jev-1.14)
+- [OpenRouter Jev model](https://openrouter.ai/typesafe/jev-1.16)
 - [Decisions request and response schema](https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request)
 - [Jev on OpenRouter](https://openrouter.ai/docs/guides/community/jev)
 

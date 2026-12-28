@@ -2,10 +2,16 @@ package experimentruntime
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"os/exec"
 	"strings"
 )
+
+//go:embed opencode.version
+var openCodeVersionFile string
+
+var OpenCodeVersion = strings.TrimSpace(openCodeVersionFile)
 
 type Capabilities struct {
 	Runtime             string
@@ -28,7 +34,7 @@ func ProbeCapabilities(ctx context.Context, runtime, program string, env []strin
 		helpArgs = []string{"exec", "--help"}
 		required = []string{"--ignore-user-config", "--ignore-rules", "--json", "--sandbox", "--cd", "--model"}
 	case "opencode":
-		c.ExpectedVersion = "opencode v2.2.6"
+		c.ExpectedVersion = OpenCodeVersion
 		helpArgs = []string{"run", "--help"}
 		required = []string{"--standalone", "--auto", "--format", "--model", "provider/model#variant"}
 	default:

@@ -188,6 +188,9 @@ jobs:
           name: docs-agent-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.issue }}
           path: ${{ runner.temp }}/docs-agent
           if-no-files-found: error
+      - name: Stage the OpenCode installer from the workflow revision
+        if: inputs.operation == 'run' && steps.prepare.outputs.base_sha != '' && steps.prepare.outputs.resolution != 'true'
+        run: cp tools/autonomous-fixer/{scripts/install_opencode.sh,internal/experimentruntime/opencode.version} "$RUNNER_TEMP/prepared/"
       - name: Save the prepared input
         id: prepared
         if: steps.prepare.outputs.base_sha != ''
@@ -295,16 +298,13 @@ jobs:
           "$RUNNER_TEMP/docs-lint/node_modules/.bin/markdownlint" --version
       - name: Install OpenCode
         run: |
-          opencode_archive="$RUNNER_TEMP/opencode-linux-x64.tar.gz"
-          curl --fail --location --silent --show-error --output "$opencode_archive" \
-            https://github.com/anomalyco/opencode/releases/download/v2.2.6/opencode-linux-x64.tar.gz
-          printf '%s  %s\n' 08bb21d6326ce740d91cce7ebe88a6536933f6e1e30353b91a06b01f25da306c "$opencode_archive" | sha256sum --check
-          tar -xzf "$opencode_archive" -C "$RUNNER_TEMP" opencode
-          "$RUNNER_TEMP/opencode" --version
+          cd "$RUNNER_TEMP/prepared"
+          bash install_opencode.sh opencode.version
       - name: Run documentation work
         id: work
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          AGENT_DOCS_JEV_MODEL: ${{ vars.AGENT_DOCS_JEV_MODEL }}
           DOCS_MODEL: ${{ vars.AGENT_DOCS_MODEL || 'openrouter/openai/gpt-6-luna' }}
           DOCS_EFFORT: ${{ vars.AGENT_DOCS_EFFORT || 'medium' }}
         run: |
@@ -312,7 +312,7 @@ jobs:
           "$RUNNER_TEMP/docs-agent" work --prepared "$RUNNER_TEMP/prepared" \
             --source "$GITHUB_WORKSPACE/source" --workspace "$RUNNER_TEMP/docs-index/candidate" \
             --output "$RUNNER_TEMP/docs-result" --handoff "$RUNNER_TEMP/docs-handoff" \
-            --hosted --runtime "$RUNNER_TEMP/opencode" --runtime-version 'opencode v2.2.6' \
+            --hosted --runtime "$RUNNER_TEMP/opencode" --runtime-version "$(cat "$RUNNER_TEMP/prepared/opencode.version")" \
             --model "$DOCS_MODEL" --effort "$DOCS_EFFORT" > "$RUNNER_TEMP/docs-status.json"
           jq -e '{status, route, plan_id}' "$RUNNER_TEMP/docs-status.json"
           jq -er '

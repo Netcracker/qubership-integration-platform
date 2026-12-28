@@ -41,7 +41,7 @@ func TestCapabilityProbeUsesOnlyVersionAndHelp(t *testing.T) {
 	script := `#!/bin/sh
 test -z "$PROBE_SECRET" || exit 3
 case "$*" in
---version) printf 'opencode v2.2.6\n';;
+--version) printf 'opencode v2.6.7\n';;
 'run --help') printf '%s' '--standalone --auto --format --model provider/model#variant --file';;
 *) exit 7;;
 esac

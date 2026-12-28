@@ -330,14 +330,18 @@ For each supplemental PR, record its number, the relevant hunk or files, and its
 		if e := os.Mkdir(*output, 0700); e != nil {
 			return e
 		}
-		request, e := doctriage.Request(packet, jev.DefaultModel)
+		classifier, e := jev.PinnedModel(os.Getenv("AGENT_DOCS_JEV_MODEL"))
+		if e != nil {
+			return fmt.Errorf("invalid AGENT_DOCS_JEV_MODEL: %w", e)
+		}
+		request, e := doctriage.Request(packet, classifier)
 		if e != nil {
 			return e
 		}
 		if e = save(filepath.Join(*output, "jev-request.json"), request); e != nil {
 			return e
 		}
-		classification, callErr := classifyPacket(ctx, packet, *keyFile)
+		classification, callErr := classifyPacket(ctx, packet, *keyFile, classifier)
 		if callErr != nil && classification.PolicyVersion == "" {
 			return callErr
 		}
@@ -524,9 +528,9 @@ func validateActor(ctx context.Context, c *docgithub.Client, actor string) error
 	return nil
 }
 
-func classifyPacket(ctx context.Context, packet doctriage.Packet, keyFile string) (doctriage.Report, error) {
+func classifyPacket(ctx context.Context, packet doctriage.Packet, keyFile, model string) (doctriage.Report, error) {
 	if !packet.CanClassify() {
-		report := doctriage.SkipIncomplete(packet, jev.DefaultModel)
+		report := doctriage.SkipIncomplete(packet, model)
 		return report, doctriage.ValidateReport(packet, report)
 	}
 	key := strings.TrimSpace(os.Getenv("OPENROUTER_API_KEY"))
@@ -548,5 +552,5 @@ func classifyPacket(ctx context.Context, packet doctriage.Packet, keyFile string
 	if e != nil {
 		return doctriage.Report{}, e
 	}
-	return doctriage.Evaluate(ctx, packet, jev.DefaultModel, client)
+	return doctriage.Evaluate(ctx, packet, model, client)
 }

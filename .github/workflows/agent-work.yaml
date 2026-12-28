@@ -338,13 +338,8 @@ jobs:
       - name: Install OpenCode
         if: inputs.mode == 'hosted' || needs.admit-revision.outputs.admitted == 'true'
         shell: bash
-        run: |
-          opencode_archive="$RUNNER_TEMP/opencode-linux-x64.tar.gz"
-          curl --fail --location --silent --show-error --output "$opencode_archive" \
-            https://github.com/anomalyco/opencode/releases/download/v2.2.6/opencode-linux-x64.tar.gz
-          printf '%s  %s\n' 08bb21d6326ce740d91cce7ebe88a6536933f6e1e30353b91a06b01f25da306c "$opencode_archive" | sha256sum --check
-          tar -xzf "$opencode_archive" -C "$RUNNER_TEMP" opencode
-          "$RUNNER_TEMP/opencode" --version
+        working-directory: trusted/tools/autonomous-fixer
+        run: bash scripts/install_opencode.sh internal/experimentruntime/opencode.version
       - name: Prepare the product environment
         if: needs.admit.outputs.admitted == 'true' && inputs.mode == 'hosted'
         env:

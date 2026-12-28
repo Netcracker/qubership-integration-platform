@@ -13,6 +13,22 @@ Set `AGENT_ALLOWED_ACTORS` to a comma-separated list of GitHub logins to enable 
 
 To triage an existing issue, open **Actions → QIP issue triage → Run workflow** on the default branch. Enter the issue number, leave the snapshot empty, and keep the decision set to `skip`. The `skip` setting turns off only the comparison with an engineer. Jev still classifies eligible issues and updates the same signed comment as automatic triage.
 
+The optional repository variable `AGENT_TRIAGE_JEV_MODEL` selects the classifier for incoming issues.
+It defaults to `typesafe/jev-1.16`. Use an explicit version. To change only documentation review,
+set [`AGENT_DOCS_JEV_MODEL`](DOCS-GITHUB.md#repository-setup).
+For a local replay, `jev-task` uses the nonempty `AGENT_TRIAGE_JEV_MODEL` environment variable first,
+then `pre_ready_model` from the saved packet, then the default.
+
+Policy `engineering-advice-v3` requires a checkable result for `ready`. A short title can suffice
+when it names a specific action and outcome. Jev should recommend diagnosis when an engineer can
+resolve an unknown locally, or ask for information when work depends on a decision or inaccessible evidence.
+The controller requires a probability of at least 0.75 for `ready` and 0.70 for other choices.
+Each choice must lead the next option by at least 0.30. When `ready` has that lead but falls below 0.75,
+the comment asks an engineer to confirm. The recorded decision remains `uncertain`.
+A limited packet, an empty redacted issue, or an issue or access description over the input limit
+also yields `uncertain`, without that hint. A `request_info` recommendation needs a specific category
+of missing information that meets both thresholds. A recommendation never assigns the issue.
+
 ## Compare Jev with an engineer
 
 For a blind comparison, provide both the snapshot and your decision. The workflow rejects a partial assessment before contacting Jev.

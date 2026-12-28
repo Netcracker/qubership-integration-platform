@@ -28,6 +28,7 @@ type fixtureTransport func(*http.Request) (*http.Response, error)
 func (f fixtureTransport) RoundTrip(request *http.Request) (*http.Response, error) { return f(request) }
 
 type handoffScenario struct {
+	classifier                               string
 	newPage                                  bool
 	question                                 string
 	route                                    string
@@ -45,6 +46,10 @@ func TestHostedDocumentationHandoffRestoresFreshCandidate(t *testing.T) {
 			checkHostedHandoff(t, tc)
 		})
 	}
+}
+
+func TestHostedDocumentationUsesConfiguredClassifier(t *testing.T) {
+	checkHostedHandoff(t, handoffScenario{route: "docs-no-change", classifier: "typesafe/jev-1.14"})
 }
 
 func TestHostedDocumentationStopsWithoutHandoff(t *testing.T) {
@@ -79,6 +84,8 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) string {
 	t.Helper()
 	ctx := context.Background()
 	root := t.TempDir()
+	t.Setenv("AGENT_DOCS_JEV_MODEL", tc.classifier)
+	t.Setenv("AGENT_TRIAGE_JEV_MODEL", "typesafe/jev-1.13")
 	t.Setenv("OPENROUTER_API_KEY", "fixture-openrouter-key")
 	t.Setenv("GITHUB_TOKEN", "fixture-github-token")
 	t.Setenv("GH_ACCESS_TOKEN", "fixture-access-token")
@@ -217,7 +224,7 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) string {
 	var stdout bytes.Buffer
 	workErr := run(ctx, &stdout, []string{
 		"work", "--hosted", "--prepared", prepared, "--source", source, "--workspace", workspace, "--output", output,
-		"--runtime", runtime, "--runtime-version", "opencode v2.2.6", "--model", "openrouter/openai/gpt-6-luna", "--effort", "medium",
+		"--runtime", runtime, "--runtime-version", "opencode v2.6.7", "--model", "openrouter/openai/gpt-6-luna", "--effort", "medium",
 		"--handoff", handoff,
 	})
 	if tc.omitCheck {
@@ -234,7 +241,7 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) string {
 			t.Fatal(err)
 		}
 		notice := documentationStopNotice(prepared, workDir, report)
-		if notice == nil || notice.Reason != "rejected" || !strings.HasSuffix(notice.Signature.Line(), "<sub>🤖 openai/gpt-6-luna medium out=40 usd=0.005</sub>") || !strings.Contains(notice.Signature.Line(), "typesafe/jev-1.14 out=30 usd=0.004") {
+		if notice == nil || notice.Reason != "rejected" || !strings.HasSuffix(notice.Signature.Line(), "<sub>🤖 openai/gpt-6-luna medium out=40 usd=0.005</sub>") || !strings.Contains(notice.Signature.Line(), "typesafe/jev-1.16 out=30 usd=0.004") {
 			t.Fatalf("unexpected stop notice: %+v", notice)
 		}
 		t.Setenv("OPENROUTER_API_KEY", "openai/gpt-6-luna")
@@ -274,7 +281,11 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) string {
 	if tc.question != "" {
 		return output
 	}
-	models := []string{jev.DefaultModel}
+	classifier := tc.classifier
+	if classifier == "" {
+		classifier = jev.DefaultModel
+	}
+	models := []string{classifier}
 	if tc.supplemental {
 		models = nil
 		diff, err := os.ReadFile(filepath.Join(handoff, "task", "supplemental-3.diff"))
@@ -332,7 +343,7 @@ func checkHostedHandoff(t *testing.T, tc handoffScenario) string {
 		t.Fatal(err)
 	}
 	patched, err := os.ReadFile(filepath.Join(publisherWorkspace, "help/docs/readme.md"))
-	wantPage, wantSignature := "# Help\n\nOld instruction.\n", "<sub>🤖 typesafe/jev-1.14 out=30 usd=0.004</sub>"
+	wantPage, wantSignature := "# Help\n\nOld instruction.\n", "<sub>🤖 "+classifier+" out=30 usd=0.004</sub>"
 	if tc.route != "docs-no-change" {
 		wantSignature = "<sub>🤖 openai/gpt-6-luna medium out=40 usd=0.005</sub>"
 	}
@@ -522,7 +533,7 @@ assert 'GITHUB_TOKEN' not in os.environ
 assert 'GH_ACCESS_TOKEN' not in os.environ
 assert 'AGENT_PROJECT_TOKEN' not in os.environ
 if sys.argv[1] == '--version':
-    print('opencode v2.2.6')
+    print('opencode v2.6.7')
     sys.exit(0)
 
 model, variant = sys.argv[sys.argv.index('--model') + 1].split('#')

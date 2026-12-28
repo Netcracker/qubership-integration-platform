@@ -8,7 +8,19 @@ from pathlib import Path
 
 from hosted_evidence import DIR_FLAGS, FILE_FLAGS, directory, json_object
 
-PUBLIC_TOOLS = ("bash", "read", "edit", "write", "apply_patch", "grep", "glob", "task")
+PUBLIC_TOOLS = (
+    "bash",
+    "read",
+    "edit",
+    "write",
+    "apply_patch",
+    "grep",
+    "glob",
+    "task",
+    "shell",
+    "patch",
+    "subagent",
+)
 CHECKS = ("npm test", "go test", "go vet", "go build", "mvn", "./mvnw", "kubectl")
 MAX_RECORD = 1024 * 1024
 
@@ -39,11 +51,16 @@ class ActivityLog:
         status = state.get("status")
         if status not in ("pending", "running", "completed", "error", "failed"):
             return None
+        if tool == "shell" and status == "completed":
+            metadata = state.get("metadata")
+            job = metadata.get("metadata") if isinstance(metadata, dict) else None
+            if isinstance(job, dict) and job.get("status") == "running":
+                status = "running"
         args = state.get("input")
         args = args if isinstance(args, dict) else {}
         detail = ""
         if tool in ("read", "edit", "write"):
-            name = args.get("filePath")
+            name = args.get("path") or args.get("filePath")
             if isinstance(name, str) and re.fullmatch(r"[a-zA-Z0-9_./@+ -]+", name):
                 path = Path(name)
                 if path.is_absolute():
@@ -54,7 +71,7 @@ class ActivityLog:
                     )
                 if path and str(path) in self.tracked:
                     detail = " " + str(path)
-        elif tool == "bash":
+        elif tool in ("bash", "shell"):
             command = args.get("command")
             if isinstance(command, str):
                 for check in CHECKS:

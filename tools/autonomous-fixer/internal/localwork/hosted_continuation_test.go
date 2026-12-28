@@ -34,6 +34,7 @@ type hostedAuthorTurn struct {
 	EvidenceText    string
 	EvidenceFiles   map[string]string
 	Submission      string
+	ReviewHistory   string
 }
 
 func hostedContinuationFixture(t *testing.T, first, second hostedAuthorTurn) Config {
@@ -69,6 +70,10 @@ func TestHostedContinuationRuntime(t *testing.T) {
 	stage := 0
 	marker := filepath.Join(os.Getenv("XDG_DATA_HOME"), "session-marker")
 	args := os.Args[3:]
+	if len(args) == 4 && args[0] == "session" && args[1] == "export" && args[2] == "--standalone" && args[3] == turns[0].Session {
+		fmt.Print(turns[0].ReviewHistory)
+		os.Exit(0)
+	}
 	if len(args) >= 2 && args[0] == "session" && args[1] == "list" {
 		if _, err := os.Stat(marker); err != nil {
 			t.Fatal(err)
@@ -501,5 +506,55 @@ func TestHostedFormRecoveryRequiresAnIsolatedRuntimeError(t *testing.T) {
 				t.Fatalf("status=%s turns=%d err=%v, want execution failure after one turn", r.Status, len(r.Observations), err)
 			}
 		})
+	}
+}
+
+func TestHostedFixRequiresDeliveredReviews(t *testing.T) {
+	const launch = `{"type":"tool_use","part":{"tool":"subagent","state":{"status":"completed"}}}`
+	const first = `{"type":"assistant","content":[{"type":"tool","name":"subagent","state":{"status":"completed","metadata":{"sessionID":"one"}}}]}`
+	const second = `{"type":"assistant","content":[{"type":"tool","name":"subagent","state":{"status":"completed","metadata":{"sessionID":"two"}}}]}`
+	const done = `{"type":"synthetic","time":{"created":20},"metadata":{"source":"subagent","childID":"one","state":"completed"}}`
+	const other = `{"type":"synthetic","time":{"created":21},"metadata":{"source":"subagent","childID":"two","state":"completed"}}`
+	const again = `{"type":"synthetic","time":{"created":25},"metadata":{"source":"subagent","childID":"one","state":"completed"}}`
+	const submit = `{"type":"assistant","time":{"created":30}}`
+	const fixed = `{"outcome":"fixed"}`
+	for _, tc := range []struct{ name, events, history, payload, status string }{
+		{"both delivered", launch + "\n" + launch, first + "," + second + "," + other + "," + done + "," + submit, fixed, "author-reported-fixed"},
+		{"only one delivered", launch + "\n" + launch, first + "," + second + "," + done + "," + submit, fixed, "blocked"},
+		{"late result", launch, first + "," + submit + "," + strings.Replace(done, "20", "4102444800000", 1), fixed, "blocked"},
+		{"failed reviewer", launch, first + "," + strings.Replace(done, "completed", "error", 1) + "," + submit, fixed, "blocked"},
+		{"follow-up joins active review", launch + "\n" + launch, first + "," + first + "," + done + "," + submit, fixed, "author-reported-fixed"},
+		{"missing launch in export", launch + "\n" + launch, first + "," + done + "," + submit, fixed, "blocked"},
+		{"follow-up still running", launch + "\n" + launch, first + "," + done + "," + first + "," + submit, fixed, "blocked"},
+		{"follow-up delivered", launch + "\n" + launch, first + "," + done + "," + first + "," + again + "," + submit, fixed, "author-reported-fixed"},
+		{"no author turn after review", launch, first + "," + done, fixed, "blocked"},
+		{"wrong child", launch, first + "," + other + "," + submit, fixed, "blocked"},
+		{"missing history", launch, "", fixed, "blocked"},
+		{"owner question", launch, first, `{"outcome":"needs-human","question":"Which setting?"}`, "needs-human"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			history := fmt.Sprintf(`{"info":{"id":%q},"messages":[%s]}`, hostedFixtureSession, tc.history)
+			cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Text: "Report.", Submission: tc.payload, ExtraEvent: tc.events, ReviewHistory: history}, hostedAuthorTurn{})
+			report, err := Execute(t.Context(), cfg)
+			if err != nil || report.Status != tc.status {
+				t.Fatalf("hosted status = %q, err = %v, summary = %q, want %q", report.Status, err, report.Summary, tc.status)
+			}
+			var receipt struct{ Outcome string }
+			readAgentJSON(t, filepath.Join(cfg.OutputDirectory, "step-0001-author", "submitted-result.json"), &receipt)
+			if want := strings.TrimPrefix(tc.status, "author-reported-"); receipt.Outcome != want {
+				t.Errorf("submitted outcome = %q, want %q", receipt.Outcome, want)
+			}
+		})
+	}
+}
+
+func TestHostedReportingTurnBlocksFixWithPendingReview(t *testing.T) {
+	cfg := hostedContinuationFixture(t,
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: "Waiting.", ExtraEvent: `{"type":"tool_use","part":{"tool":"subagent","state":{"status":"completed"}}}`},
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: "Done.", Submission: `{"outcome":"fixed"}`},
+	)
+	report, err := Execute(t.Context(), cfg)
+	if err != nil || report.Status != "blocked" || len(report.Observations) != 2 {
+		t.Fatalf("resumed status = %q, observations = %d, err = %v, want blocked after two turns", report.Status, len(report.Observations), err)
 	}
 }

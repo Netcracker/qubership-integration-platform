@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/experimentruntime"
@@ -26,6 +27,7 @@ type engineeringRun struct {
 	authorProfile        experimentruntime.Profile
 	authorArchive        string
 	reviewRefreshSocket  string
+	reviewCalls          int
 	providerTrace        openrouterusage.Trace
 }
 
@@ -53,8 +55,15 @@ func (d *engineeringRun) author(ctx context.Context, input workcycle.AgentAuthor
 		return result, err
 	}
 	var stop func()
+	var submittedAtMillis int64
 	if submission != nil {
-		socket, closeSocket, err := startAuthorHelper(ctx, submission.accept)
+		socket, closeSocket, err := startAuthorHelper(ctx, func(ctx context.Context, n int, payload string) (string, error) {
+			reply, err := submission.accept(ctx, n, payload)
+			if err == nil {
+				submittedAtMillis = time.Now().UnixMilli()
+			}
+			return reply, err
+		})
 		if err != nil {
 			return result, err
 		}
@@ -71,6 +80,11 @@ func (d *engineeringRun) author(ctx context.Context, input workcycle.AgentAuthor
 		stop()
 		if err == experimentruntime.ErrNoAssistantText && submission.Outcome != "fixed" {
 			err = nil
+		}
+		if err == nil && submission.Outcome == "fixed" && d.reviewCalls > 0 {
+			if reviewErr := d.checkHostedReviews(ctx, home, submittedAtMillis); reviewErr != nil {
+				*submission = hostedSubmission{Outcome: "blocked", Reason: reviewErr.Error() + ". Check report.json and the author step's provider-requests.json in the hosted evidence before retrying."}
+			}
 		}
 		if submission.Outcome != "" && err == nil {
 			receipt := map[string]string{"outcome": submission.Outcome}
@@ -195,6 +209,7 @@ func (d *engineeringRun) runAuthor(ctx context.Context, dir, home, prompt, sessi
 		archiveErr = errors.Join(archiveErr, writeJSON(filepath.Join(dir, agentsignature.IdentityFilename), observed))
 	}
 	events, parseErr := experimentruntime.ParseEvents(strings.NewReader(string(stream)), profile.Runtime)
+	d.reviewCalls += events.SubagentCalls
 	archiveErr = errors.Join(archiveErr, writeJSON(filepath.Join(dir, "runtime-events.json"), events))
 	text, finalErr := experimentruntime.FinalText(strings.NewReader(string(stream)), profile.Runtime)
 	if d.Config.Hosted {
