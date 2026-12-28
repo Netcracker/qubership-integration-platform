@@ -53,6 +53,8 @@ export interface AxisFixture {
   properties?: Record<string, unknown>;
   /** A fixture directory under `fixtures/chains/` that carries this value instead of a generated chain. */
   handWritten?: string;
+  /** An element wired between the HTTP trigger and the element under test. */
+  upstream?: ChainStep;
   /** An element after the element under test, for a branch only a later step reaches: a failure handler needs a throw. */
   downstream?: ChainStep;
 }
@@ -178,6 +180,19 @@ export const LOG_MESSAGE_PREFIX = "e2e-log";
 
 export const HTTP_METHODS = ["POST", "GET", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"] as const;
 export const LOG_LEVELS = ["Error", "Warning", "Info"] as const;
+
+/** The `Authorization` header value set inside the authorizationConfiguration axis chains. */
+export const INCOMING_AUTHORIZATION = "Bearer e2e-incoming";
+
+/** Sets a synthetic `Authorization` header inside the chain so transport auth stays separate. */
+export const INCOMING_AUTHORIZATION_STEP: ChainStep = {
+  name: "Set Incoming Authorization",
+  type: "header-modification",
+  properties: {
+    headerModificationToAdd: { Authorization: INCOMING_AUTHORIZATION },
+    headerModificationToRemove: [],
+  },
+};
 
 /** The service fixture a mock answers for: `POST /orders/{orderId}` on an address that never resolves. */
 export const ORDERS_SERVICE = "service-call-orders";
@@ -328,9 +343,9 @@ export const axisFixtures: readonly AxisFixture[] = [
   { family: "service-call", axisPath: "after/items/type", value: "none", properties: { ...ORDERS_CALL, after: [{ ...RESPONSE_201 }] } },
   { family: "service-call", axisPath: "after/items/type", value: "script", properties: { ...ORDERS_CALL, after: [{ ...RESPONSE_201, ...scriptHandler("after-script") }] } },
   { family: "service-call", axisPath: "after/items/type", value: "mapper-2", properties: { ...ORDERS_CALL, after: [{ ...RESPONSE_201, ...mapperHandler("after-mapper") }] } },
-  ...["inherit", "none"].map((value): AxisFixture => ({ family: "service-call", axisPath: "authorizationConfiguration/type", value, properties: ORDERS_CALL })),
-  { family: "service-call", axisPath: "authorizationConfiguration/type", value: "basic", properties: { ...ORDERS_CALL, authorizationConfiguration: { data: { username: "e2e-user", password: "e2e-password" } } } },
-  { family: "service-call", axisPath: "authorizationConfiguration/type", value: "bearer", properties: { ...ORDERS_CALL, authorizationConfiguration: { data: { token: "e2e-token" } } } },
+  ...["inherit", "none"].map((value): AxisFixture => ({ family: "service-call", axisPath: "authorizationConfiguration/type", value, properties: ORDERS_CALL, upstream: INCOMING_AUTHORIZATION_STEP })),
+  { family: "service-call", axisPath: "authorizationConfiguration/type", value: "basic", properties: { ...ORDERS_CALL, authorizationConfiguration: { data: { username: "e2e-user", password: "e2e-password" } } }, upstream: INCOMING_AUTHORIZATION_STEP },
+  { family: "service-call", axisPath: "authorizationConfiguration/type", value: "bearer", properties: { ...ORDERS_CALL, authorizationConfiguration: { data: { token: "e2e-token" } } }, upstream: INCOMING_AUTHORIZATION_STEP },
   ...[true, false].map((value): AxisFixture => ({ family: "service-call", axisPath: "propagateContext", value, properties: ORDERS_CALL })),
   // The value is the type of the service the element calls, so EXTERNAL calls a service of its own.
   {
@@ -484,9 +499,15 @@ export function generateAxisChain(
   const template = structuredClone(fixture.properties ?? {});
   const elements: Array<{ id: string; name: string; type: string; properties: Record<string, unknown> }> = [trigger];
   if (fixture.family === "http-trigger") {
+    if (fixture.upstream) {
+      throw new Error(`axis fixture ${name}: http-trigger cannot have an upstream step`);
+    }
     Object.assign(trigger.properties, template);
     setAxis(trigger.properties, fixture.axisPath, fixture.value);
   } else {
+    if (fixture.upstream) {
+      elements.push({ id: stableId(name, "upstream"), ...structuredClone(fixture.upstream) });
+    }
     const underTest = { id: stableId(name, "element"), name: branch, type: fixture.family, properties: template };
     setAxis(underTest.properties, fixture.axisPath, fixture.value);
     elements.push(underTest);
