@@ -747,7 +747,7 @@ Body
 
 ### Audit Logs
 
-Audit logs are being collected from Catalog and also being sent to Graylog. Logs are presented on **"Audit"** tab, under Admin Tools section. Please refer to main article: [Audit] for more details about window capability.
+Audit logs are being collected from Catalog and also being sent to Graylog. Logs are presented on **"Audit"** tab, under Admin Tools section. Please refer to main article: [Audit](../../03__Admin_Tools/3__Audit/readme.md) for more details about window capability.
 
 **Message format (for CIP microservices storage):**
 

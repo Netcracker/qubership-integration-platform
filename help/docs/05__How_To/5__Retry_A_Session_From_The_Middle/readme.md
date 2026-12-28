@@ -12,7 +12,7 @@ Cloud integration Platform provides an ability to restart integration flow from 
 
 ![Normal Flow](img/retry_nornal_flow.svg)
 
-The 1st diagram shows the case when the session of CIP chain *xyz* was completed without errors. There are 2 configured places of restart, or [Checkpoint]s (*Checkpoint 123* and *Checkpoint 456*) from which chain session can be restarted. When the chain session passing any checkpoint:
+The 1st diagram shows the case when the session of CIP chain *xyz* was completed without errors. There are 2 configured places of restart, or [Checkpoint](../../01__Chains/1__Graph/1__Elements_Library/3__Composite_Triggers/1__Checkpoint/readme.md)s (*Checkpoint 123* and *Checkpoint 456*) from which chain session can be restarted. When the chain session passing any checkpoint:
 
 - session context (headers, body, properties) will be saved to Engine domain database - **Persistent layer.**
 - In case of payload logging is enabled, the event about passing the safe point will be logged to Graylog - **Logging layer**.
@@ -45,7 +45,7 @@ The 3rd diagram shows process of session retry by support team from *Checkpoint 
 > - Header ***TraceMe*** (allows full logging of session data regardless of deployment configuration)is available for checkpoint triggering endpoint.
 > - Triggering of checkpoints is available only for consumers with the **`ROLE_CIP_SESSION_RETRY`** or **`ROLE_M2M`** access role.
 > - When the retry will be initiated, new exchange property ***checkpointOriginalSessionId*** with id of failed session will be created.
-> - Checkpoint cannot be processed within the sub-chain (chain with start element [Chain Trigger]).
+> - Checkpoint cannot be processed within the sub-chain (chain with start element [Chain Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/2__Chain_Trigger/readme.md)).
 > - Checkpoint cannot be processed within the [Loop](../../01__Chains/1__Graph/1__Elements_Library/1__Routing/8__Loop/readme.md) element.
 > - Retry mechanism restores objects of the original classes if these classes implement **serializable interface**, for example: public class **ObjectNode** implements **java.io.Serializable** {...}.
 > - Properties of object type won't be restored as part of Retry process, if the classes for such properties were defined via scripts.
@@ -55,7 +55,7 @@ The 3rd diagram shows process of session retry by support team from *Checkpoint 
 
 ---
 
-Retry session from the middle can be triggered by event to dedicated Kafka topic (see [Retry events from DPT (via Kafka)](../6__Retry_Events_From_DPT_Via_Kafka/readme.md)) the particular endpoint or via session tab (under the [chain], and [Sessions](../../03__Admin_Tools/5__Sessions/readme.md).
+Retry session from the middle can be triggered by event to dedicated Kafka topic (see [Retry events from DPT (via Kafka)](../6__Retry_Events_From_DPT_Via_Kafka/readme.md)) the particular endpoint or via session tab (under the [chain](../../01__Chains/4__Sessions/readme.md), and [Sessions](../../03__Admin_Tools/5__Sessions/readme.md)).
 
 > ℹ️ When retrying a failed session (via  [Retry events from DPT (via Kafka)](../6__Retry_Events_From_DPT_Via_Kafka/readme.md)) or a specific HTTP endpoint, you can ensure idempotent behavior by using the `"x-idempotency-key"` header. A retry request with a unique header value will be logged (processed) under the original session in the UI. Any duplicate retry request that carries an identical `"x-idempotency-key"` will not be processes.
 
@@ -63,7 +63,7 @@ Retry session from the middle can be triggered by event to dedicated Kafka topic
 
 ---
 
-In the chain [Graph](../../01__Chains/1__Graph/readme.md) user can configure safe point by adding to the chain graph [Checkpoint] element.
+In the chain [Graph](../../01__Chains/1__Graph/readme.md) user can configure safe point by adding to the chain graph [Checkpoint](../../01__Chains/1__Graph/1__Elements_Library/3__Composite_Triggers/1__Checkpoint/readme.md) element.
 
 ## Data Storage
 
