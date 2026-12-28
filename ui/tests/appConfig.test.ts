@@ -1,6 +1,7 @@
 import {
   configure,
   getConfig,
+  loadConfigFromEnv,
   onConfigChange,
   UserInfo,
 } from "../src/appConfig";
@@ -151,6 +152,10 @@ describe("appConfig - domainTypes", () => {
 });
 
 describe("appConfig - productionMode", () => {
+  test("should enable production mode when VITE_PRODUCTION_MODE is TRUE", () => {
+    expect(loadConfigFromEnv().productionMode).toBe(true);
+  });
+
   test("is undefined by default", () => {
     expect(getConfig().productionMode).toBeUndefined();
   });

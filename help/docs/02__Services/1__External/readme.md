@@ -157,7 +157,7 @@ In general at the right top the following operations are available:
 - ![cloud-download](img/cloud-download.svg) - exports the specification (available only for <ins>Web UI</ins>).
 
 ### View Operations
-When specification is clicked, the system opens new page with the table of available operations for clicked specifications. Next columns and elements are available for the table:
+When specification is clicked, the system opens new page with the table of available operations for clicked specifications. In the Web UI, operations are listed by URL, then by method, and then by name. Next columns and elements are available for the table:
 
 - **Name** - Clickable short operation name. If the name has not been found in the initial specification, CIP generates its own name by concatenating **method** with the first found **entity**,
 identified in the **path** (parameters, mentioned in the **{ }** are ignored). Resulted name will be put in square brackets (e.g. for method **GET** and path **/api/v1/test/config**, the name will be [getConfig]). When clicked, the system shows **"Operation info"** window with available details for specification and request/response schemes.

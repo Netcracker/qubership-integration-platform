@@ -10,11 +10,15 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCode;
 import org.qubership.integration.platform.engine.errorhandling.errorcode.ErrorCodePrefix;
+import org.qubership.integration.platform.engine.model.SessionElementProperty;
 import org.qubership.integration.platform.engine.service.debugger.tracing.TracingService;
 import org.qubership.integration.platform.engine.util.log.ExtendedErrorLogger;
 import org.qubership.integration.platform.engine.util.log.ExtendedErrorLoggerFactory;
 import org.slf4j.Marker;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
+import java.util.Map;
 import java.util.Optional;
 
 import static net.logstash.logback.marker.Markers.append;
@@ -46,7 +50,8 @@ class JsonChainLoggerTest {
         factoryMock = mockStatic(ExtendedErrorLoggerFactory.class);
         factoryMock.when(() -> ExtendedErrorLoggerFactory.getLogger(any(Class.class)))
                 .thenReturn(chainLogger);
-        jsonChainLogger = new JsonChainLogger(tracingService, originatingBusinessIdProvider, new LogExchangeMarkers());
+        jsonChainLogger = new JsonChainLogger(tracingService, originatingBusinessIdProvider, new LogExchangeMarkers(),
+                new ObjectMapper());
     }
 
     @AfterEach
@@ -57,8 +62,8 @@ class JsonChainLoggerTest {
     @Test
     void shouldLogExchangeWithCorrectStructuredArguments() {
         String body = "test-body-content";
-        String header = "header";
-        String properties = "properties";
+        Map<String, String> header = Map.of("header", "header");
+        Map<String, SessionElementProperty> properties = Map.of("property", new SessionElementProperty("java.lang.String", "properties"));
 
         jsonChainLogger.logExchange("Test exchange message", body, header, properties);
 
@@ -73,11 +78,64 @@ class JsonChainLoggerTest {
     }
 
     @Test
+    void shouldSerializeMapFieldsAsJson() {
+        jsonChainLogger.logExchange("Test exchange message", "body",
+                Map.of("test-header", "quote \" and newline\n"),
+                Map.of("test-prop", new SessionElementProperty(
+                        "java.lang.String", "some value")));
+
+        verify(chainLogger).info(argThat((Marker marker) -> {
+            org.junit.jupiter.api.Assertions.assertTrue(marker.toString().contains("test-header"));
+            org.junit.jupiter.api.Assertions.assertTrue(marker.toString().contains("java.lang.String"));
+            org.junit.jupiter.api.Assertions.assertTrue(marker.toString().contains(":\"quote"));
+            org.junit.jupiter.api.Assertions.assertTrue(marker.toString().contains("some value"));
+            return true;
+        }), eq("Test exchange message"));
+    }
+
+    @Test
+    void shouldUseMapStringWhenJsonSerializationFails() {
+        ObjectMapper failingMapper = new ObjectMapper() {
+            @Override
+            public String writeValueAsString(Object value) throws JacksonException {
+                throw new JacksonException(new RuntimeException("serialization failed")) { };
+            }
+        };
+        JsonChainLogger logger = new JsonChainLogger(tracingService, originatingBusinessIdProvider,
+                new LogExchangeMarkers(), failingMapper);
+
+        logger.logExchange("Test exchange message", "body", Map.of("key", "value"), Map.of());
+
+        verify(chainLogger).info(argThat((Marker marker) -> {
+            org.junit.jupiter.api.Assertions.assertTrue(marker.toString().contains("{key=value}"));
+            org.junit.jupiter.api.Assertions.assertTrue(marker.toString().contains("{}"));
+            return true;
+        }), eq("Test exchange message"));
+    }
+
+    @Test
+    void shouldTruncateSerializedMapFields() {
+        LogExchangeMarkers markers = new LogExchangeMarkers();
+        markers.fieldValueMaxSize = 6;
+        jsonChainLogger = new JsonChainLogger(tracingService, originatingBusinessIdProvider, markers,
+                new ObjectMapper());
+
+        jsonChainLogger.logExchange("Test exchange message", "body-value",
+                Map.of("header1", "value1"), Map.of("prop1", new SessionElementProperty("java.lang.String", "value1")));
+
+        LogstashMarker expectedMarker = buildExpectedExchangeArgs("body-v...", "{\"head...", "{\"prop...");
+        verify(chainLogger).info(argThat((Marker marker) -> {
+            assertEquals(expectedMarker.toString(), marker.toString());
+            return true;
+        }), eq("Test exchange message"));
+    }
+
+    @Test
     void shouldLogErrorWithExceptionAndErrorCode() {
         Exception exception = new RuntimeException("Test error message");
         String body = "error-body-content";
-        String header = "header";
-        String properties = "properties";
+        Map<String, String> header = Map.of("header", "header");
+        Map<String, SessionElementProperty> properties = Map.of("property", new SessionElementProperty("java.lang.String", "properties"));
 
         try (MockedStatic<ErrorCodePrefix> mockedStatic = mockStatic(ErrorCodePrefix.class)) {
             mockedStatic.when(ErrorCodePrefix::getCodePrefix)
@@ -104,8 +162,8 @@ class JsonChainLoggerTest {
         HttpLogParameters params = new HttpLogParameters("http://example.com/validate", 400, 150L, "REQUEST");
 
         String body = "error-body-content";
-        String header = "header";
-        String properties = "properties";
+        Map<String, String> header = Map.of("header", "header");
+        Map<String, SessionElementProperty> properties = Map.of("property", new SessionElementProperty("java.lang.String", "properties"));
 
         try (MockedStatic<ErrorCodePrefix> mockedStatic = mockStatic(ErrorCodePrefix.class)) {
             mockedStatic.when(ErrorCodePrefix::getCodePrefix)
@@ -129,8 +187,8 @@ class JsonChainLoggerTest {
         HttpLogParameters params = new HttpLogParameters("http://api.example.com/data", 200, 50L, "RESPONSE");
 
         String body = "test-body-content";
-        String header = "header";
-        String properties = "properties";
+        Map<String, String> header = Map.of("header", "header");
+        Map<String, SessionElementProperty> properties = Map.of("property", new SessionElementProperty("java.lang.String", "properties"));
 
         jsonChainLogger.logHttpParams("HTTP operation completed", params, body, header, properties);
 
@@ -151,8 +209,8 @@ class JsonChainLoggerTest {
         doReturn(504).when(httpException).getStatusCode();
 
         String body = "test-body-content";
-        String header = "header";
-        String properties = "properties";
+        Map<String, String> header = Map.of("header", "header");
+        Map<String, SessionElementProperty> properties = Map.of("property", new SessionElementProperty("java.lang.String", "properties"));
 
         try (MockedStatic<ErrorCodePrefix> mockedStatic = mockStatic(ErrorCodePrefix.class)) {
             mockedStatic.when(ErrorCodePrefix::getCodePrefix)
@@ -176,8 +234,8 @@ class JsonChainLoggerTest {
     void shouldLogFailedOperationWithError() {
         Exception exception = new RuntimeException("Processing failed");
         String body = "error-body-content";
-        String header = "header";
-        String properties = "properties";
+        Map<String, String> header = Map.of("header", "header");
+        Map<String, SessionElementProperty> properties = Map.of("property", new SessionElementProperty("java.lang.String", "properties"));
 
         try (MockedStatic<ErrorCodePrefix> mockedStatic = mockStatic(ErrorCodePrefix.class)) {
             mockedStatic.when(ErrorCodePrefix::getCodePrefix)
@@ -203,8 +261,8 @@ class JsonChainLoggerTest {
         HttpLogParameters params = new HttpLogParameters("http://external-service.com/api", 200, 200L, "OUTBOUND");
 
         String body = "error-body-content";
-        String header = "header";
-        String properties = "properties";
+        Map<String, String> header = Map.of("header", "header");
+        Map<String, SessionElementProperty> properties = Map.of("property", new SessionElementProperty("java.lang.String", "properties"));
 
         jsonChainLogger.logExternalServiceParams("External service call",
                 params, body, header, properties, "PROD_ENV", "http://external-service.com/api");
@@ -220,18 +278,29 @@ class JsonChainLoggerTest {
                 eq("External service call"));
     }
 
-    private LogstashMarker buildExpectedExchangeArgs(String body, String header, String properties) {
-        return Markers.append("exchange_properties", properties)
-                .and(append("exchange_headers", header))
+    private String formatExpectedField(Object value) {
+        if (value instanceof Map<?, ?>) {
+            try {
+                return new ObjectMapper().writeValueAsString(value);
+            } catch (JacksonException exception) {
+                throw new AssertionError(exception);
+            }
+        }
+        return String.valueOf(value);
+    }
+
+    private LogstashMarker buildExpectedExchangeArgs(String body, Object header, Object properties) {
+        return Markers.append("exchange_properties", formatExpectedField(properties))
+                .and(append("exchange_headers", formatExpectedField(header)))
                 .and(append("exchange_body", body));
     }
 
-    private LogstashMarker buildExpectedErrorArgs(String body, String header, String properties, ErrorCode errorCode) {
+    private LogstashMarker buildExpectedErrorArgs(String body, Object header, Object properties, ErrorCode errorCode) {
         return buildExpectedExchangeArgs(body, header, properties)
                 .and(append("error_code", errorCode.getFormattedCode()));
     }
 
-    private LogstashMarker buildExpectedHttpArgs(String body, String header, String properties,
+    private LogstashMarker buildExpectedHttpArgs(String body, Object header, Object properties,
             HttpLogParameters params) {
         return buildExpectedExchangeArgs(body, header, properties)
                 .and(append("url", params.getTargetUrl()))
@@ -240,14 +309,14 @@ class JsonChainLoggerTest {
                 .and(append("direction", params.getDirection()));
     }
 
-    private LogstashMarker buildExpectedHttpErrorArgs(String body, String header, String properties,
+    private LogstashMarker buildExpectedHttpErrorArgs(String body, Object header, Object properties,
             HttpLogParameters params,
             ErrorCode errorCode) {
         return buildExpectedHttpArgs(body, header, properties, params)
                 .and(append("error_code", errorCode.getFormattedCode()));
     }
 
-    private LogstashMarker buildExpectedFailedHttpArgs(String body, String header, String properties,
+    private LogstashMarker buildExpectedFailedHttpArgs(String body, Object header, Object properties,
             HttpLogParameters params,
             ErrorCode errorCode) {
         return buildExpectedExchangeArgs(body, header, properties)
@@ -258,7 +327,7 @@ class JsonChainLoggerTest {
                 .and(append("error_code", errorCode.getFormattedCode()));
     }
 
-    private LogstashMarker buildExpectedExternalServiceArgs(String body, String header, String properties,
+    private LogstashMarker buildExpectedExternalServiceArgs(String body, Object header, Object properties,
             HttpLogParameters params,
             String envName, String address) {
         LogstashMarker marker = buildExpectedExchangeArgs(body, header, properties)

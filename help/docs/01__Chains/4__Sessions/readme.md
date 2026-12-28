@@ -51,6 +51,8 @@ Table contains current chain's sessions, aggregated by correlation identifier, i
     > ℹ️ **After manual [snapshot](../2__Snapshots/readme.md) renaming, current parameter's value will not be updated automatically (even for the new sessions)**. To see updated snapshot name, it is required to redeploy the chain.
 - **Engine** - name of the session engine domain with pod address (without port) in parentheses.
 
+Session statuses already stored before an engine upgrade remain unchanged. The engine does not recalculate them.
+
 **Control panel**
 
 Placed on top of the table. Provides next capabilities:

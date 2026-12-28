@@ -13,8 +13,8 @@ import static io.quarkiverse.loggingjson.providers.KeyValueStructuredArgument.kv
 public class LogExchangeMarkers extends AbstractTruncatedFieldLogger {
 
     public List<StructuredArgument> buildExchangeMarkers(LoggedPayloadValues loggedPayloadValues) {
-        return buildExchangeMarkers(loggedPayloadValues.getBody(), loggedPayloadValues.getHeaders(),
-                loggedPayloadValues.getProperties());
+        return buildExchangeMarkers(loggedPayloadValues.getBody(), loggedPayloadValues.getHeaders().toString(),
+                loggedPayloadValues.getProperties().toString());
     }
 
     public List<StructuredArgument> buildExchangeMarkers(String body, String headers, String properties) {

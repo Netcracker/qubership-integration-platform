@@ -33,10 +33,10 @@ func issueMentionPattern(repository string, issue int) *regexp.Regexp {
 		repository, issue, repository, issue))
 }
 
-func describePullRequest(pr linkedPR, issue int, closesIssue bool, mention *regexp.Regexp) pullRequestReference {
+func describePullRequest(pr linkedPR, issue int, mention *regexp.Regexp) pullRequestReference {
 	title := referenceLine(pr.Title)
 	ref := pullRequestReference{
-		Number: pr.Number, Issue: issue, ClosesIssue: closesIssue,
+		Number: pr.Number, Issue: issue, ClosesIssue: pr.closesIssue,
 		Title: limitReferenceText(title, prTitleLimit), TextMentionsIssue: mention.MatchString(title),
 	}
 	for raw := range strings.SplitSeq(pr.BodyText, "\n") {

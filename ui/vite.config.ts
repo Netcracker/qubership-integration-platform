@@ -5,6 +5,11 @@ import sassDts from "vite-plugin-sass-dts";
 // Dev server config - uses same base as lib build
 export default defineConfig({
   plugins: [react(), sassDts()],
+  define: {
+    "import.meta.env.PRODUCTION_MODE": JSON.stringify(
+      process.env.PRODUCTION_MODE,
+    ),
+  },
   server: {
     host: true,
     port: 4200,

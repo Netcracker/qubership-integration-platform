@@ -16,30 +16,23 @@
 
 package org.qubership.integration.platform.runtime.catalog.openapi;
 
-import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.qubership.integration.platform.runtime.catalog.configuration.datasource.FlywayInitializer;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.qubership.integration.platform.runtime.catalog.CatalogApplicationTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import org.yaml.snakeyaml.Yaml;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
-import javax.sql.DataSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.RANDOM_PORT;
 
 /**
  * Generates the OpenAPI specification for this service and writes it to {@code api-spec/}
@@ -51,41 +44,12 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
  * <p>Runs as part of the normal test suite, so every {@code mvn test} keeps
  * {@code api-spec/openapi.yaml} up to date. See README.md for the command to run just this test.
  */
-@SpringBootTest(webEnvironment = RANDOM_PORT, properties = {
-        "NAMESPACE=local",
-        "CONSUL_ADMIN_TOKEN=not-required",
-        "CONSUL_URL=http://127.0.0.1:18500",
-        "spring.flyway.enabled=false",
-        "springdoc.writer-with-order-by-keys=true"
-})
-class OpenApiSpecGeneratorTest {
+class OpenApiSpecGeneratorTest extends CatalogApplicationTest {
 
     private static final Path OUTPUT_DIR = Path.of("api-spec");
-    @SuppressWarnings("unused")
-    private static final HttpServer CONSUL_STUB = startConsulStub();
-
-    @MockitoBean
-    private DataSource dataSource;
-
-    @MockitoBean
-    private FlywayInitializer flywayInitializer;
 
     @LocalServerPort
     private int port;
-
-    private static HttpServer startConsulStub() {
-        try {
-            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 18500), 0);
-            server.createContext("/", exchange -> {
-                exchange.sendResponseHeaders(404, -1);
-                exchange.close();
-            });
-            server.start();
-            return server;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
 
     @ParameterizedTest(name = "POST {0} accepts {1} in the query or multipart form")
     @CsvSource({

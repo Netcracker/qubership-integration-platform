@@ -28,8 +28,6 @@ class RouteRegistrationServiceTest {
     private RouteRegistrationService routeRegistrationService;
 
     @Mock
-    private VariablesService variablesService;
-    @Mock
     private ControlPlaneService controlPlaneService;
     @Mock
     private ApplicationConfiguration applicationConfiguration;
@@ -37,7 +35,6 @@ class RouteRegistrationServiceTest {
     @BeforeEach
     void setUp() {
         routeRegistrationService = new RouteRegistrationService(
-                variablesService,
                 controlPlaneService,
                 applicationConfiguration);
     }
@@ -85,8 +82,8 @@ class RouteRegistrationServiceTest {
     }
 
     @Test
-    void shouldResolveVariablesAndRegisterEgressGatewayRoutes() {
-        RouteRegistrationInfo senderRoute = route("http://#{senderHost}/orders", RouteType.EXTERNAL_SENDER)
+    void shouldRegisterEgressGatewayRoutes() {
+        RouteRegistrationInfo senderRoute = route("http://sender-service/orders", RouteType.EXTERNAL_SENDER)
                 .toBuilder()
                 .variableName("senderGatewayPrefix")
                 .gatewayPrefix("/orders")
@@ -96,9 +93,6 @@ class RouteRegistrationServiceTest {
                 .gatewayPrefix("/inventory")
                 .build();
         when(applicationConfiguration.getCloudServiceName()).thenReturn(ENDPOINT);
-        when(variablesService.hasVariableReferences("http://#{senderHost}/orders")).thenReturn(true);
-        when(variablesService.injectVariables("http://#{senderHost}/orders"))
-                .thenReturn("http://sender-service/orders");
 
         routeRegistrationService.registerRoutes(List.of(senderRoute, serviceRoute));
 

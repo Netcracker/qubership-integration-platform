@@ -16,7 +16,14 @@ export function getAllPermissions(): UserPermissions {
 }
 
 export function getPermissions(appConfig: AppConfig): UserPermissions {
-  return appConfig.permissions ?? getAllPermissions();
+  const permissions = appConfig.permissions ?? getAllPermissions();
+  if (!appConfig.productionMode) {
+    return permissions;
+  }
+
+  const allowed = { ...permissions };
+  delete allowed.devTools;
+  return allowed;
 }
 
 export function hasPermissions(

@@ -22,14 +22,14 @@ func (c *Client) readManualDocumentation(ctx context.Context, issue issueInfo, p
 	if err != nil || status != project.DoneOptionID {
 		return nil, err
 	}
-	refs, strong, err := c.linkedReferences(ctx, issue.Number)
+	refs, err := c.linkedReferences(ctx, issue.Number)
 	if err != nil {
 		return nil, err
 	}
 	var result *docpacket.RelatedDocumentation
 	var relatedPRs []int
 	for number, ref := range refs {
-		if !strong[number] || !ref.Merged || ref.BaseRefName != "main" {
+		if !ref.closesIssue || !ref.mergedIntoMain(c.Repository) {
 			continue
 		}
 		files, err := c.API.List(ctx, fmt.Sprintf("/pulls/%d/files", number), "")
@@ -44,7 +44,7 @@ func (c *Client) readManualDocumentation(ctx context.Context, issue issueInfo, p
 			continue
 		}
 		relatedPRs = append(relatedPRs, number)
-		if !onlyHelp || len(ref.ClosingIssuesReferences.Nodes) > 1 || ref.ClosingIssuesReferences.PageInfo.HasNextPage {
+		if !onlyHelp || ref.shared {
 			continue
 		}
 		var pr pullRequest

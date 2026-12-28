@@ -8,7 +8,6 @@ const registeredCommands = new Map<string, (...args: unknown[]) => unknown>();
 const mockShowErrorMessage = jest.fn();
 const mockShowInformationMessage = jest.fn();
 const mockShowOpenDialog = jest.fn();
-const mockExecuteCommand = jest.fn();
 const mockParseFile = jest.fn();
 const mockCreateWebviewPanel = jest.fn();
 const mockSetPendingExportImagesRequest = jest.fn();
@@ -61,7 +60,6 @@ jest.mock(
             return { dispose: jest.fn() };
           },
         ),
-        executeCommand: mockExecuteCommand,
       },
       workspace: {
         ...base.workspace,
@@ -281,7 +279,7 @@ describe("extension export image commands", () => {
 
     await getExportImagesFromExplorerCommand()();
 
-    expect(mockExecuteCommand).not.toHaveBeenCalled();
+    expect(mockCreateWebviewPanel).not.toHaveBeenCalled();
   });
 
   test("cip.exportImagesFromExplorer shows info when workspace has no chains", async () => {
@@ -295,25 +293,36 @@ describe("extension export image commands", () => {
     expect(mockShowInformationMessage).toHaveBeenCalledWith(
       "No chain files were found in the workspace.",
     );
-    expect(mockExecuteCommand).not.toHaveBeenCalled();
+    expect(mockCreateWebviewPanel).not.toHaveBeenCalled();
   });
 
-  test("cip.exportImagesFromExplorer delegates to cip.exportImages with discovered targets", async () => {
-    mockShowOpenDialog.mockResolvedValue([
-      { toString: () => "file:///tmp/export" },
-    ]);
+  test.each(["cip.exportImages", "cip.exportImagesFromExplorer"])(
+    "%s exports the workspace to the selected folder when called without arguments",
+    async (command) => {
+      mockShowOpenDialog.mockResolvedValueOnce([
+        { toString: () => "file:///tmp/export" },
+      ]);
 
-    await getExportImagesFromExplorerCommand()();
+      await registeredCommands.get(command)!();
 
-    expect(mockExecuteCommand).toHaveBeenCalledWith(
-      "cip.exportImages",
-      undefined,
-      {
-        outputDir: "file:///tmp/export",
-        filePaths: ["file:///workspace/chains/chain-1.chain.cip.yaml"],
-      },
-    );
-  });
+      expect(mockSetPendingExportImagesRequest).toHaveBeenCalledWith(
+        mockPanel,
+        expect.objectContaining({
+          exportConfig: expect.objectContaining({
+            outputDir: "file:///tmp/export",
+            imageFormat: "png",
+          }),
+          targets: [
+            {
+              chainId: "chain-1",
+              filePath: "file:///workspace/chains/chain-1.chain.cip.yaml",
+              outputName: "chain-1",
+            },
+          ],
+        }),
+      );
+    },
+  );
 
   test("cip.exportImagesFromExplorer shows error when discovery fails", async () => {
     mockShowOpenDialog.mockResolvedValue([
@@ -324,7 +333,7 @@ describe("extension export image commands", () => {
     await getExportImagesFromExplorerCommand()();
 
     expect(mockShowErrorMessage).toHaveBeenCalledWith(
-      "CIP export from explorer failed: Error: scan failed",
+      "CIP workspace image export failed: Error: scan failed",
     );
   });
 });

@@ -55,3 +55,84 @@ func TestImportRequestIncludesInstructionSection(t *testing.T) {
 	}
 	t.Fatal("Import Instructions Tab missing from the classifier request")
 }
+
+func TestMappedHelpPrefersSettingsNamedInTheTitle(t *testing.T) {
+	const page = "help/docs/Testing/readme.md"
+	const intro = "## Testing service\nTesting service production mode and the service address.\n"
+	const overview = "## Production mode\nTesting service configuration, production mode and service address.\n"
+	const example = "## Testing service example\nSet OTHER_PRODUCTION_MODE to change the testing service configuration.\n"
+	const mode = "## Visibility\nSet `PRODUCTION_MODE` to false.\n"
+	const address = "## Routing\nSet SERVICE_ADDRESS=http://example.test.\n"
+	pages := []doctriage.Document{{Path: page, Content: intro + overview + example + address + mode}}
+	mapped := []DocMapping{{CurrentPath: page}}
+	issue := Issue{Title: "Testing service configuration with PRODUCTION_MODE", Body: "Check SERVICE_ADDRESS."}
+	for _, diff := range []string{"+mode = PRODUCTION_MODE", "-mode = PRODUCTION_MODE"} {
+		got := selectHelpSections(issue, diff, mapped, nil, pages)
+		if len(got) != doctriage.MaxHelpSections || got[0].Content != mode || got[1].Content != address {
+			t.Errorf("diff %q selected %v, want the exact mode and address before general instructions", diff, got)
+		}
+	}
+	for _, title := range []string{"Testing service configuration", "Testing service configuration with PRODUCTION_MODE_V2"} {
+		issue.Title = title
+		sections := selectHelpSections(issue, "", mapped, nil, pages)
+		for _, section := range sections {
+			if section.Content == address {
+				t.Errorf("title %q promoted a setting from the description alone", title)
+			}
+		}
+	}
+}
+
+func TestOversizedTitleMatchDoesNotPromoteOtherSettings(t *testing.T) {
+	const path = "help/docs/logging/readme.md"
+	const content = "## Session logs\nSession events.\n## Session settings\nSession events.\n## Session details\nSession events.\n## Environment\nLOG_FORMAT defines the output.\n"
+	page := doctriage.Document{Path: path, Content: content + "## Messages\nSESSION_STARTED " + strings.Repeat("x", doctriage.MaxHelpSectionBytes)}
+	issue := Issue{Title: "Session events and SESSION_STARTED", Body: "Check LOG_FORMAT."}
+	got := selectHelpSections(issue, "+SESSION_STARTED", nil, []DocMapping{{CurrentPath: path}}, []doctriage.Document{page})
+	if len(got) != doctriage.MaxHelpSections {
+		t.Fatalf("selected %d sections, want %d", len(got), doctriage.MaxHelpSections)
+	}
+	for _, section := range got {
+		if !strings.HasPrefix(section.Content, "## Session") {
+			t.Errorf("selected %q, want the session sections", strings.SplitN(section.Content, "\n", 2)[0])
+		}
+	}
+}
+
+func TestSetupSettingPreservesTheFirstTwoInstructions(t *testing.T) {
+	const page = "help/docs/Testing/readme.md"
+	const run = "## Run test cases in order\nRun the selected test cases in order.\n"
+	const skip = "## Disabled test cases\nSkip disabled test cases.\n"
+	const table = "## Test table\nSelect the rows.\n"
+	const setup = "## Configuration\nSet MOCK_ENABLED to true.\n"
+	const mode = "## Environment\nUse PRODUCTION_MODE for the service.\n"
+	pages := []doctriage.Document{{Path: page, Content: run + skip + table + setup + mode}}
+	resolved := []DocMapping{{CurrentPath: page}}
+	issue := Issue{Title: "Run disabled test cases in order with MOCK_ENABLED", Body: "Set PRODUCTION_MODE to false."}
+	for _, diff := range []string{
+		"",
+		"--- a/MOCK_ENABLED\n+++ b/MOCK_ENABLED\n MOCK_ENABLED=true\n+runInOrder()",
+		"+OTHER_MOCK_ENABLED\n-MOCK_ENABLED_V2",
+		"+PRODUCTION_MODE",
+	} {
+		got := selectHelpSections(issue, diff, nil, resolved, pages)
+		if len(got) != 3 || got[0].Content != run || got[1].Content != skip || got[2].Content != setup {
+			t.Errorf("diff %q selected %v, want run, skip and setup", diff, got)
+		}
+	}
+	both := issue
+	both.Title += " and PRODUCTION_MODE"
+	for _, body := range []string{issue.Body, "Set MOCK_ENABLED and PRODUCTION_MODE to false."} {
+		both.Body = body
+		got := selectHelpSections(both, "+PRODUCTION_MODE", nil, resolved, pages)
+		if len(got) != 3 || got[0].Content != mode || got[1].Content != run || got[2].Content != skip {
+			t.Errorf("body %q selected %v, want the changed setting, run order, and disabled cases", body, got)
+		}
+	}
+	const withSetting = "## Run test cases in order\nRun the selected test cases in order with MOCK_ENABLED.\n"
+	pages[0].Content = withSetting + skip + table + setup + mode
+	got := selectHelpSections(issue, "+runInOrder()", nil, resolved, pages)
+	if len(got) != 3 || got[0].Content != withSetting || got[1].Content != skip || got[2].Content != table {
+		t.Fatalf("selected %v, want no second setup section", got)
+	}
+}

@@ -47,7 +47,7 @@ import java.util.regex.Pattern;
 @Slf4j
 @ApplicationScoped
 public class VariablesService {
-    private static final Pattern VARIABLE_PATTERN = Pattern.compile("#\\{[a-zA-Z0-9:._-]+\\}");
+    private static final Pattern VARIABLE_PATTERN = Pattern.compile("#\\{([a-zA-Z0-9:._-]+)\\}");
     private static final String SECRET_VARIABLE_SEPARATOR = ":";
     public static final String NAMESPACE_VARIABLE = "namespace";
 
@@ -121,6 +121,16 @@ public class VariablesService {
                 }
             }
 
+            Matcher matcher = VARIABLE_PATTERN.matcher(text);
+            while (matcher.find()) {
+                String expression = matcher.group(1);
+                if (!expression.contains(StringSubstitutor.DEFAULT_VAR_DEFAULT)
+                        && mergedVariables.get(expression) == null) {
+                    throw new DeploymentRetriableException(
+                        "Couldn't resolve variables. " + matcher.group(0) + " variable doesn't exist");
+                }
+            }
+
             // substitute variables
             // #{var}
             if (!escapeDesignTimeVariables) {
@@ -133,11 +143,6 @@ public class VariablesService {
             lock.readLock().unlock();
         }
 
-        Matcher matcher = VARIABLE_PATTERN.matcher(text);
-        if (matcher.find()) {
-            throw new DeploymentRetriableException(
-                "Couldn't resolve variables. " + matcher.group(0) + " variable doesn't exist");
-        }
         return text;
     }
 

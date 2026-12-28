@@ -9,7 +9,6 @@ import org.qubership.integration.platform.engine.model.deployment.update.Deploym
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentRouteUpdate;
 import org.qubership.integration.platform.engine.model.deployment.update.RouteType;
-import org.qubership.integration.platform.engine.service.VariablesService;
 
 import java.util.List;
 
@@ -25,20 +24,18 @@ class RegisterRoutesInControlPlaneActionTest {
     private static final String DEPLOYMENT_ID = "deployment-1";
     private static final String DEPLOYMENT_NAME = "engine-service";
 
-    private VariablesService variablesService;
     private ControlPlaneService controlPlaneService;
     private ChainRouteRegistry chainRouteRegistry;
     private RegisterRoutesInControlPlaneAction action;
 
     @BeforeEach
     void setUp() {
-        variablesService = mock(VariablesService.class);
         controlPlaneService = mock(ControlPlaneService.class);
         ApplicationAutoConfiguration applicationConfiguration = mock(ApplicationAutoConfiguration.class);
         when(applicationConfiguration.getDeploymentName()).thenReturn(DEPLOYMENT_NAME);
         chainRouteRegistry = new ChainRouteRegistry();
         action = new RegisterRoutesInControlPlaneAction(
-                variablesService, controlPlaneService, applicationConfiguration, chainRouteRegistry);
+                controlPlaneService, applicationConfiguration, chainRouteRegistry);
     }
 
     @Test

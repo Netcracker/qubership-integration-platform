@@ -10,6 +10,7 @@
  */
 import { test, expect } from "@playwright/test";
 import fs from "node:fs";
+import yaml from "js-yaml";
 import {
   CHECKSUM_FILE,
   FROZEN_ARCHIVES,
@@ -21,6 +22,7 @@ import {
   frozenDocumentPath,
   frozenFiles,
   readChecksums,
+  unsupportedChainSource,
 } from "../../fixtures/archives/frozen.js";
 
 test.describe("frozen corpus", () => {
@@ -70,6 +72,20 @@ test.describe("frozen corpus", () => {
     expect(checksumProblems(new Map(), manifest)).toContain(
       `${rel}: is in the tree with no entry in the manifest`,
     );
+  });
+
+  test("an unsupported archive keeps its original bytes", () => {
+    const archive = FROZEN_ARCHIVES.find((entry) => !entry.supported)!;
+    const source = fs.readFileSync(frozenDocumentPath(archive), "utf8");
+    expect(unsupportedChainSource(source, [100, 101])).toBe(source);
+  });
+
+  test("a supported archive gets one unknown version for rejection", () => {
+    const archive = FROZEN_ARCHIVES.find((entry) => !entry.supported)!;
+    const source = fs.readFileSync(frozenDocumentPath(archive), "utf8");
+    const expected = yaml.load(source) as { content: { migrations: string } };
+    expected.content.migrations = floorKey([...archive.floor, 201]);
+    expect(yaml.load(unsupportedChainSource(source, [200, ...archive.floor]))).toEqual(expected);
   });
 
   for (const archive of FROZEN_ARCHIVES) {

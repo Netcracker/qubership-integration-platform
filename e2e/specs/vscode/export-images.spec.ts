@@ -1,5 +1,5 @@
 /**
- * Image export in VS Code: `CIP: Export All Chain Graphs as PNG` exports every chain of the
+ * Both `CIP Export Chain Images` and `CIP: Export All Chain Graphs as PNG` export every chain of the
  * workspace into a folder picked in the workbench's folder dialog. The extension opens a webview
  * that draws each chain, sends each image back with `saveExportedImage`, and reports progress, a
  * skipped chain, a failed chain, and the end of the export; the extension shows each in a
@@ -36,7 +36,6 @@ import {
   SERVICES_CHAIN_ID,
 } from "../../support/vscode-workspace.js";
 
-const COMMAND = "CIP: Export All Chain Graphs as PNG";
 const OPEN_LABEL = "Select output folder";
 const PROGRESS = "Exporting chain PNG files";
 
@@ -59,8 +58,8 @@ const BLOCKED_ERRORS = [
 ];
 
 /** Runs the export into `folder` and waits for its summary in the webview. */
-async function exportInto(vscode: VsCodePage, folder: string): Promise<void> {
-  await vscode.runCommand(COMMAND);
+async function exportInto(vscode: VsCodePage, folder: string, command: string): Promise<void> {
+  await vscode.runCommand(command);
   await vscode.selectFolder(folder, OPEN_LABEL);
   await expect(vscode.notifications.getByText(PROGRESS)).toBeVisible();
   await expect(vscode.webview.getByText("Export completed", { exact: true })).toBeVisible();
@@ -82,7 +81,7 @@ async function expectImage(vscode: VsCodePage, folder: string, chainId: string):
 test.describe("export images", () => {
   test("every chain is exported as a PNG, the empty one skipped", async ({ vscode, messages }) => {
     await vscode.open();
-    await exportInto(vscode, "/");
+    await exportInto(vscode, "/", "CIP Export Chain Images");
 
     await expect(vscode.webview.getByText("7 of 8 image file(s) exported. 1 empty chain(s) skipped.", { exact: true })).toBeVisible();
     await expect(vscode.notifications.getByText(`Chain "${EMPTY_CHAIN_ID}" is empty. No image file was created.`, { exact: true })).toBeVisible();
@@ -99,7 +98,7 @@ test.describe("export images", () => {
   test("an image that cannot be written fails its chain alone", async ({ vscode, messages, expectConsoleError }) => {
     for (const message of BLOCKED_ERRORS) expectConsoleError(message);
     await vscode.open();
-    await exportInto(vscode, "/exports/");
+    await exportInto(vscode, "/exports/", "CIP: Export All Chain Graphs as PNG");
 
     await expect(vscode.webview.getByText("6 of 8 image file(s) exported. 1 empty chain(s) skipped. 1 failed.", { exact: true })).toBeVisible();
     await expect(vscode.notifications.getByText(BLOCKED_NOTIFICATION, { exact: true })).toBeVisible();

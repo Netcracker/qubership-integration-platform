@@ -30,6 +30,7 @@ public class KubeApiException extends CatalogRuntimeException {
 
     public KubeApiException(String message, Exception originalException) {
         super(message, originalException);
+        initCause(originalException);
     }
 
     public KubeApiException(String message, Throwable cause) {

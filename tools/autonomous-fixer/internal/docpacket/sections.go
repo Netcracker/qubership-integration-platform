@@ -3,12 +3,47 @@ package docpacket
 import (
 	"iter"
 	"math"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/doctriage"
 )
+
+var settingName = regexp.MustCompile(`\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b`)
+
+const titleSetting = 2
+
+func settingRanks(issue Issue, diff string) (map[string]int, bool) {
+	names := settingName.FindAllString(issue.Title, -1)
+	if len(names) == 0 {
+		return nil, false
+	}
+	ranks := make(map[string]int)
+	for line := range strings.SplitSeq(diff, "\n") {
+		if !isPatchChange(line) {
+			continue
+		}
+		for _, name := range settingName.FindAllString(line, -1) {
+			if slices.Contains(names, name) {
+				ranks[name] = titleSetting
+			}
+		}
+	}
+	if len(ranks) == 0 {
+		for _, name := range names {
+			ranks[name] = titleSetting
+		}
+		return ranks, false
+	}
+	for _, name := range settingName.FindAllString(issue.Body, -1) {
+		if !slices.Contains(names, name) {
+			ranks[name] = 1
+		}
+	}
+	return ranks, true
+}
 
 // selectHelpSections prefers mapped screens and changed pages. Otherwise it ranks the retrieved sections by issue terms.
 func selectHelpSections(issue Issue, diff string, screens, resolved []DocMapping, pages []doctriage.Document) []doctriage.Document {
@@ -26,14 +61,19 @@ func selectHelpSections(issue Issue, diff string, screens, resolved []DocMapping
 	type passage struct {
 		doc                   doctriage.Document
 		score                 int
+		settingRank           int
 		implementationHeading bool
 	}
 	title, body := terms(issue.Title), terms(issue.Body)
 	var weights map[string]int
 	var phrases map[[2]string]bool
+	var titleSettingInChangedLines bool
+	var settings map[string]int
 	if len(relevant) == 0 {
 		phrases = changedIdentifierPhrases(diff)
 		body, weights = contentQuery(issue.Body, title, body, pages)
+	} else {
+		settings, titleSettingInChangedLines = settingRanks(issue, diff)
 	}
 	var matches []passage
 	for _, page := range pages {
@@ -51,7 +91,12 @@ func selectHelpSections(issue Issue, diff string, screens, resolved []DocMapping
 		if len(relevant) > 0 && !named && !changedHelp[page.Path] {
 			continue
 		}
+		start := len(matches)
+		hasTitleSetting := false
 		for _, text := range markdownSections(page.Content) {
+			if len(text) > doctriage.MaxHelpSectionBytes {
+				continue
+			}
 			heading, sectionBody, _ := strings.Cut(text, "\n")
 			if len(terms(sectionBody)) == 0 {
 				continue
@@ -87,17 +132,40 @@ func selectHelpSections(issue Issue, diff string, screens, resolved []DocMapping
 					}
 				}
 			}
-			if (score > 0 || matched) && len(text) <= doctriage.MaxHelpSectionBytes {
-				matches = append(matches, passage{doctriage.Document{Path: page.Path, Content: text}, score, matched})
+			rank := 0
+			if len(settings) > 0 {
+				for _, name := range settingName.FindAllString(text, -1) {
+					rank = max(rank, settings[name])
+				}
+			}
+			if score > 0 || matched || rank == titleSetting {
+				matches = append(matches, passage{doctriage.Document{Path: page.Path, Content: text}, score, rank, matched})
+				hasTitleSetting = hasTitleSetting || rank == titleSetting
+			}
+		}
+		// A log line in the issue body alone can point to an unrelated troubleshooting section.
+		if titleSettingInChangedLines && !hasTitleSetting {
+			for i := start; i < len(matches); i++ {
+				matches[i].settingRank = 0
 			}
 		}
 	}
 	sort.SliceStable(matches, func(i, j int) bool {
+		if titleSettingInChangedLines && matches[i].settingRank != matches[j].settingRank {
+			return matches[i].settingRank > matches[j].settingRank
+		}
 		return matches[i].score > matches[j].score
 	})
 	limit := min(doctriage.MaxHelpSections, len(matches))
+	// A setting used only for reproduction must not displace the two strongest instructions.
+	if !titleSettingInChangedLines && len(settings) > 0 {
+		first := slices.IndexFunc(matches, func(m passage) bool { return m.settingRank == titleSetting })
+		if first >= limit {
+			matches[limit-1] = matches[first]
+		}
+	}
 	// Keep the best issue match and prefer headings from the patch for the remaining places.
-	if len(matches) > 1 {
+	if len(phrases) > 0 && len(matches) > 1 {
 		rest := matches[1:]
 		sort.SliceStable(rest, func(i, j int) bool {
 			return rest[i].implementationHeading && !rest[j].implementationHeading

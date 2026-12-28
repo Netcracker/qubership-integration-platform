@@ -126,6 +126,7 @@ test.describe("engines and domains", () => {
         for (const pod of pods) {
           // `EngineMapper.asEngineResponse` maps the pod ip to both `id` and `host`.
           expect(pod).toMatchObject({ id: pod.host, runningStatus: "RUNNING", ready: true });
+          expect(pod.restartCount).toEqual(expect.any(Number));
           expect(pod.host).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
           expect(pod.name, `the pod at ${pod.host} reports no name`).toBeTruthy();
           expect(pod.namespace, `the pod at ${pod.host} reports no namespace`).toBeTruthy();

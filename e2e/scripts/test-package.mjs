@@ -41,12 +41,26 @@ try {
   if (tarballOption) {
     assert.deepEqual(await readFile(path.join(consumer, tarball.filename)), await readFile(installFile));
   }
-  assert(tarball.files.some((file) => file.path === "dist/portable/external.d.ts"));
-  assert(tarball.files.every((file) => !file.path.includes("node_modules") && !file.path.endsWith(".tgz") && !file.path.includes("snapshot")));
-  await writeFile(path.join(consumer, "package.json"), JSON.stringify({ private: true, type: "module" }));
+  const paths = tarball.files.map(({ path }) => path);
+  assert(paths.includes("dist/portable/external.d.ts"), `Missing external declarations in ${paths.join(", ")}`);
+  const bundled = tarball.bundled;
+  assert(bundled.includes("@apidevtools/json-schema-ref-parser"), `Missing schema parser in ${bundled.join(", ")}`);
+  assert(!bundled.includes("@playwright/test"), `Playwright must stay a peer dependency. Bundled ${bundled.join(", ")}`);
+  const unexpected = paths.filter((file) => {
+    if (file.endsWith(".tgz")) return true;
+    if (!file.startsWith("node_modules/")) return file.includes("node_modules") || file.includes("snapshot");
+    // Undici ships its mock snapshot API as source and type declarations.
+    return file.includes("snapshot") && !/^node_modules\/undici\/(lib\/mock\/snapshot-(agent|recorder|utils)\.js|types\/snapshot-agent\.d\.ts)$/.test(file);
+  });
+  assert.deepEqual(unexpected, []);
+  await writeFile(path.join(consumer, "package.json"), JSON.stringify({
+    private: true, type: "module",
+    overrides: { "js-yaml": "4.3.1", undici: "7.30.2" },
+  }));
   const playwrightVersion = require("@playwright/test/package.json").version;
   const typescriptVersion = require("typescript/package.json").version;
   await run(process.execPath, [npm, "install", "--ignore-scripts", "--registry=https://registry.npmjs.org", installFile, `@playwright/test@${playwrightVersion}`, `typescript@${typescriptVersion}`, "@types/node@22"]);
+  await run(process.execPath, [npm, "ci", "--ignore-scripts", "--prefer-offline"]);
   await writeFile(path.join(consumer, "playwright.config.ts"), `
 import { defineConfig } from '@playwright/test';
 import type { QipOptions } from '@netcracker/qip-e2e';
