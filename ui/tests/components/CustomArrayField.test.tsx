@@ -449,7 +449,7 @@ describe("CustomArrayField", () => {
 
       const editor = screen.getByTestId("monaco-editor");
       expect(editor).toHaveAttribute("data-language", "json");
-      expect(editor).toHaveValue('{"foo":"bar"}');
+      expect(editor).toHaveValue('{\n  "foo": "bar"\n}');
     });
   });
 
@@ -1007,7 +1007,108 @@ describe("CustomArrayField", () => {
       expect(container.textContent).toContain("Schema");
 
       const editor = screen.getByTestId("monaco-editor");
-      expect(editor).toHaveValue('{"description":"test schema"}');
+      expect(editor).toHaveValue('{\n  "description": "test schema"\n}');
+    });
+
+    it("formats non-string inline schema objects for async-api-trigger without crashing", () => {
+      const asyncItem = makeRequestValidation({
+        schema: { type: "object" } as unknown as string,
+      });
+      render(
+        <CustomArrayField
+          {...makeProps({
+            formData: [asyncItem],
+            formContext: { elementType: "async-api-trigger" },
+          })}
+        />,
+      );
+
+      expect(screen.getByTestId("monaco-editor")).toHaveValue(
+        '{\n  "type": "object"\n}',
+      );
+    });
+
+    it("formats non-string inline schema objects for service-call without crashing", () => {
+      const serviceItem = makeResponseValidation({
+        schema: { type: "string" } as unknown as string,
+      });
+      render(
+        <CustomArrayField
+          {...makeProps({
+            name: "afterValidation",
+            formData: [serviceItem],
+            formContext: { elementType: "service-call" },
+          })}
+        />,
+      );
+
+      expect(screen.getByTestId("monaco-editor")).toHaveValue(
+        '{\n  "type": "string"\n}',
+      );
+    });
+
+    it("renders formatted values when switching between object, boolean, null, and string entries", () => {
+      const items = [
+        makeRequestValidation({
+          code: "Obj",
+          label: "Obj",
+          schema: { type: "object" } as unknown as string,
+        }),
+        makeRequestValidation({
+          code: "Bool",
+          label: "Bool",
+          schema: true as unknown as string,
+        }),
+        makeRequestValidation({
+          code: "Null",
+          label: "Null",
+          schema: null as unknown as string,
+        }),
+        makeRequestValidation({
+          code: "Str",
+          label: "Str",
+          schema: '{"type":"string"}',
+        }),
+      ];
+      render(
+        <CustomArrayField
+          {...makeProps({
+            formData: items,
+            formContext: { elementType: "async-api-trigger" },
+          })}
+        />,
+      );
+
+      expect(screen.getByTestId("monaco-editor")).toHaveValue(
+        '{\n  "type": "object"\n}',
+      );
+
+      fireEvent.click(screen.getByText("Bool"));
+      expect(screen.getByTestId("monaco-editor")).toHaveValue("true");
+
+      fireEvent.click(screen.getByText("Null"));
+      expect(screen.getByTestId("monaco-editor")).toHaveValue("");
+
+      fireEvent.click(screen.getByText("Str"));
+      expect(screen.getByTestId("monaco-editor")).toHaveValue(
+        '{\n  "type": "string"\n}',
+      );
+    });
+
+    it("renders an empty editor when inline schema is null", () => {
+      const nullSchemaItem = makeRequestValidation({
+        schema: null as unknown as string,
+      });
+      render(
+        <CustomArrayField
+          {...makeProps({
+            formData: [nullSchemaItem],
+            formContext: { elementType: "async-api-trigger" },
+          })}
+        />,
+      );
+
+      expect(screen.getByTestId("monaco-editor")).toHaveValue("");
     });
   });
 });

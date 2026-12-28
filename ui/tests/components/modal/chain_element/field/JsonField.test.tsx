@@ -37,8 +37,92 @@ describe("JsonField", () => {
     mockScript.mockClear();
   });
 
-  it("should pass string formData to the editor and forward edits with the field path", () => {
+  it("should format compact JSON strings for display without mutating formData and preserve user edits verbatim", () => {
     const formData = '{"type":"object"}';
+    const onChange = jest.fn();
+    const fieldPathId = { path: ["properties", "validationSchema"] };
+
+    const { rerender } = render(
+      <JsonField
+        {...({
+          formData,
+          onChange,
+          fieldPathId,
+          schema: {},
+          uiSchema: {},
+        } as unknown as FieldProps)}
+      />,
+    );
+
+    expect(mockScript).toHaveBeenCalledTimes(1);
+    expect(mockScript).toHaveBeenCalledWith(
+      expect.objectContaining({
+        value: '{\n  "type": "object"\n}',
+        mode: "json",
+      }),
+      undefined,
+    );
+    expect(onChange).not.toHaveBeenCalled();
+
+    const calledProps = mockScript.mock.calls[0][0] as unknown as {
+      onChange: (value: string) => void;
+    };
+    expect(calledProps.onChange).toEqual(expect.any(Function));
+
+    calledProps.onChange('{"type":"string"}');
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(
+      '{"type":"string"}',
+      fieldPathId.path,
+    );
+
+    rerender(
+      <JsonField
+        {...({
+          formData: '{"type":"string"}',
+          onChange,
+          fieldPathId,
+          schema: {},
+          uiSchema: {},
+        } as unknown as FieldProps)}
+      />,
+    );
+
+    expect(mockScript).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        value: '{"type":"string"}',
+        mode: "json",
+      }),
+      undefined,
+    );
+  });
+
+  it("should preserve malformed JSON strings verbatim for display", () => {
+    render(
+      <JsonField
+        {...({
+          formData: "{not-json",
+          onChange: jest.fn(),
+          fieldPathId: { path: ["properties", "validationSchema"] },
+          schema: {},
+          uiSchema: {},
+        } as unknown as FieldProps)}
+      />,
+    );
+
+    expect(mockScript).toHaveBeenCalledWith(
+      expect.objectContaining({
+        value: "{not-json",
+        mode: "json",
+      }),
+      undefined,
+    );
+  });
+
+  it("should preserve 64-bit integer constraints when formatting for display and saving an unrelated edit", () => {
+    const formData =
+      '{"type":"integer","title":"Old","maximum":9223372036854775807}';
     const onChange = jest.fn();
     const fieldPathId = { path: ["properties", "validationSchema"] };
 
@@ -54,25 +138,25 @@ describe("JsonField", () => {
       />,
     );
 
-    expect(mockScript).toHaveBeenCalledTimes(1);
-    expect(mockScript).toHaveBeenCalledWith(
-      expect.objectContaining({
-        value: formData,
-        mode: "json",
-      }),
-      undefined,
+    const displayedValue = (
+      mockScript.mock.calls[0][0] as unknown as {
+        value: string;
+        onChange: (value: string) => void;
+      }
+    ).value;
+    expect(displayedValue).toBe(
+      '{\n  "type": "integer",\n  "title": "Old",\n  "maximum": 9223372036854775807\n}',
     );
 
-    const calledProps = mockScript.mock.calls[0][0] as unknown as {
-      onChange: (value: string) => void;
-    };
-    expect(calledProps.onChange).toEqual(expect.any(Function));
+    const editedValue = displayedValue.replace('"Old"', '"New"');
+    (
+      mockScript.mock.calls[0][0] as unknown as {
+        onChange: (value: string) => void;
+      }
+    ).onChange(editedValue);
 
-    calledProps.onChange('{"type":"object"}');
-
-    expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith(
-      '{"type":"object"}',
+      '{\n  "type": "integer",\n  "title": "New",\n  "maximum": 9223372036854775807\n}',
       fieldPathId.path,
     );
   });

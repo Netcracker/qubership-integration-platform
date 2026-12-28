@@ -27,6 +27,11 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.qubership.integration.platform.chain.model.Element;
+import org.qubership.integration.platform.chain.model.ImportChain;
+import org.qubership.integration.platform.io.model.exportimport.chain.ChainExternalEntity;
+import org.qubership.integration.platform.io.readers.chain.ChainElementPropertiesSubstitutor;
+import org.qubership.integration.platform.io.readers.chain.ChainModelMapper;
+import org.qubership.integration.platform.library.components.ElementDescriptorHelper;
 import org.qubership.integration.platform.library.components.LibraryElementsService;
 import org.qubership.integration.platform.library.components.LibraryResourceLoader;
 import org.qubership.integration.platform.library.configuration.DescriptorPropertiesConfiguration;
@@ -47,6 +52,7 @@ import org.w3c.dom.Node;
 import org.xmlunit.builder.Input;
 import org.xmlunit.matchers.CompareMatcher;
 import org.xmlunit.xpath.JAXPXPathEngine;
+import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.IOException;
@@ -54,7 +60,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -88,16 +96,19 @@ public class TemplateServiceTest {
 
     private final TemplateService templateService;
     private final ChainMapper chainMapper;
+    private final LibraryElementsService libraryElementsService;
     private final YAMLMapper yamlMapper;
 
     @Autowired
     public TemplateServiceTest(
             TemplateService templateService,
             ChainMapper chainMapper,
+            LibraryElementsService libraryElementsService,
             @Qualifier("defaultYamlMapper") YAMLMapper yamlMapper
     ) {
         this.templateService = templateService;
         this.chainMapper = chainMapper;
+        this.libraryElementsService = libraryElementsService;
         this.yamlMapper = yamlMapper;
     }
 
@@ -518,6 +529,118 @@ public class TemplateServiceTest {
         assertEquals("1", new JAXPXPathEngine().evaluate(
                 "count(//process[@ref='rabbitMqSenderProcessor'][following-sibling::toD])",
                 Input.fromString(route).build()));
+    }
+
+    @DisplayName("Imported YAML-object inline validation schemas compile to valid JSON in Camel XML")
+    @Test
+    void shouldCompileImportedInlineValidationSchemasToValidJson() {
+        String chainYaml = """
+                id: chain-inline-xml
+                name: Inline XML
+                content:
+                  elements:
+                    - id: ht-1
+                      name: HTTP Trigger
+                      type: http-trigger
+                      properties:
+                        contextPath: /inline-http
+                        httpMethodRestrict: POST
+                        validationSchema:
+                          type: object
+                          properties:
+                            nullableField:
+                              const: null
+                    - id: at-1
+                      name: AsyncAPI Trigger
+                      type: async-api-trigger
+                      serviceEnvironment:
+                        id: env-async
+                        name: Kafka
+                        address: kafka:9092
+                        systemId: sys-async
+                      properties:
+                        integrationSystemId: sys-async
+                        integrationOperationProtocolType: kafka
+                        integrationOperationPath: orders.created
+                        integrationOperationMethod: subscribe
+                        integrationOperationAsyncProperties:
+                          groupId: qip
+                        after:
+                          - code: OrderCreated
+                            label: OrderCreated
+                            schema:
+                              type: object
+                              properties:
+                                orderId:
+                                  type: string
+                          - code: OrderUpdated
+                            label: OrderUpdated
+                            schema:
+                              type: object
+                              properties:
+                                updated:
+                                  type: boolean
+                    - id: sc-1
+                      name: Service Call
+                      type: service-call
+                      serviceEnvironment:
+                        id: env-1
+                        name: Orders
+                        address: http://orders:8080
+                        systemId: sys-1
+                      properties:
+                        integrationSystemId: sys-1
+                        integrationOperationProtocolType: http
+                        integrationOperationMethod: GET
+                        integrationOperationPath: /orders
+                        systemType: EXTERNAL
+                        afterValidation:
+                          - id: 200-application/json
+                            code: "200"
+                            label: 200-application/json
+                            contentType: application/json
+                            type: responseValidation
+                            schema:
+                              type: object
+                              properties:
+                                status:
+                                  type: string
+                """;
+        ChainExternalEntity externalChain = yamlMapper.readValue(chainYaml, ChainExternalEntity.class);
+        ChainModelMapper modelMapper = new ChainModelMapper(
+                new ElementDescriptorHelper(libraryElementsService),
+                new ChainElementPropertiesSubstitutor(new ObjectMapper()));
+        ImportChain chain = modelMapper.map(externalChain, null);
+        Map<String, Element> byId = chain.getElements().stream()
+                .collect(Collectors.toMap(Element::getId, element -> element));
+
+        String httpXml = wrap(templateService.applyTemplate(byId.get("ht-1")));
+        String asyncXml = wrap(templateService.applyTemplate(byId.get("at-1")));
+        String serviceCallXml = wrap(templateService.applyTemplate(byId.get("sc-1")));
+
+        JAXPXPathEngine xpath = new JAXPXPathEngine();
+        String httpConstant = xpath.evaluate(
+                "//setProperty[@name='internalProperty_validationSchema']/constant", Input.fromString(httpXml).build());
+        String asyncConstant = xpath.evaluate(
+                "//setProperty[@name='internalProperty_asyncValidationSchema']/constant", Input.fromString(asyncXml).build());
+        String serviceCallConstant = xpath.evaluate(
+                "//setProperty[@name='internalProperty_validationSchema']/constant", Input.fromString(serviceCallXml).build()).trim();
+
+        assertAll(
+                () -> assertEquals(
+                        "{\"type\":\"object\",\"properties\":{\"nullableField\":{\"const\":null}}}",
+                        httpConstant,
+                        "http-trigger compiled validationSchema"),
+                () -> assertEquals(
+                        "{\"$schema\":\"http://json-schema.org/draft-07/schema#\","
+                                + "\"oneOf\":[{\"type\":\"object\",\"properties\":{\"orderId\":{\"type\":\"string\"}}},"
+                                + "{\"type\":\"object\",\"properties\":{\"updated\":{\"type\":\"boolean\"}}}]}",
+                        asyncConstant,
+                        "async-api-trigger compiled oneOf validationSchema"),
+                () -> assertEquals(
+                        "{\"type\":\"object\",\"properties\":{\"status\":{\"type\":\"string\"}}}",
+                        serviceCallConstant,
+                        "service-call compiled validationSchema"));
     }
 
     private Element readRootElement(String inputPath) throws IOException {

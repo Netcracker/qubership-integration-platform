@@ -10,6 +10,7 @@ import {
 } from "../../../../misc/protocol-utils.ts";
 import { Script } from "../../../Script.tsx";
 import type { FormContext } from "../ChainElementModificationContext.ts";
+import { formatValidationSchemaForDisplay } from "../validationSchemaUtils.ts";
 import styles from "./CustomArrayField.module.css";
 import { OverridableIcon } from "../../../../icons/IconProvider.tsx";
 import { useVSCodeTheme } from "../../../../hooks/useVSCodeTheme.ts";
@@ -528,7 +529,11 @@ const CustomArrayField: FC<
         {selectedItem && readOnlyMode && hasSchema(selectedItem) && (
           <div>
             <div className={styles.sectionTitle}>Schema</div>
-            <Script value={selectedItem.schema} readOnly mode="json" />
+            <Script
+              value={formatValidationSchemaForDisplay(selectedItem.schema)}
+              readOnly
+              mode="json"
+            />
           </div>
         )}
       </div>

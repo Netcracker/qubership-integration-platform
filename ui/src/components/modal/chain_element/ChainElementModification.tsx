@@ -78,6 +78,7 @@ import {
   transformValidationErrors,
   hasCriticalErrors,
 } from "./formValidationHelpers.ts";
+import { normalizeInlineValidationSchemas } from "./validationSchemaUtils.ts";
 import BasePathField from "./field/BasePathField.tsx";
 import ExternalRouteCheckbox from "./field/ExternalRouteCheckbox.tsx";
 import CorrelationIdSwitchField from "./field/CorrelationIdSwitchField.tsx";
@@ -452,8 +453,13 @@ export const ChainElementModification: React.FC<ElementModificationProps> = ({
       const { description: _, ...schemaWithoutDescription } = parsed;
       setSchema(schemaWithoutDescription);
 
+      const normalizedProperties = normalizeInlineValidationSchemas(
+        node.data.elementType,
+        node.data.properties,
+      );
       const initialFormData = {
         ...node.data,
+        properties: normalizedProperties,
         type: node.data.elementType,
         name: node.data.label,
         id: node.id,

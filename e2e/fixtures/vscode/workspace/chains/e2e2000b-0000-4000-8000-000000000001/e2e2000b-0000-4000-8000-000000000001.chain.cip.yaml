@@ -1,0 +1,76 @@
+---
+id: "e2e2000b-0000-4000-8000-000000000001"
+$schema: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/chain"
+name: "vsc-fixture-chain-inline-schemas"
+content:
+  description: "Trigger and service-call elements carrying inline validation schemas"
+  labels: []
+  elements:
+  - id: "e2e2000b-0000-4000-8000-000000000002"
+    name: "HTTP Trigger Inline"
+    type: "http-trigger"
+    properties:
+      accessControlType: "NONE"
+      chunked: true
+      connectTimeout: 120000
+      contextPath: "vsc-fixture-inline-schemas"
+      externalRoute: true
+      handleChainFailureAction: "default"
+      handleValidationAction: "default"
+      httpBinding: "handlingHttpBinding"
+      httpMethodRestrict: "POST"
+      killSessionOnTimeout: false
+      privateRoute: false
+      rejectRequestIfNonNullBodyGetDelete: true
+      validationSchema: "{\"type\":\"object\",\"properties\":{\"nullable\":{\"const\":null}}}"
+  - id: "e2e2000b-0000-4000-8000-000000000003"
+    name: "AsyncAPI Trigger Inline"
+    type: "async-api-trigger"
+    properties:
+      integrationOperationProtocolType: "kafka"
+      integrationOperationPath: "orders.created"
+      integrationOperationMethod: "subscribe"
+      integrationOperationAsyncProperties:
+        groupId: "qip"
+      after:
+      - code: "OrderCreated"
+        label: "OrderCreated"
+        schema:
+          type: "object"
+          properties:
+            orderId:
+              type: "string"
+      - code: "AllowAll"
+        label: "AllowAll"
+        schema: true
+  - id: "e2e2000b-0000-4000-8000-000000000004"
+    name: "Service Call Inline"
+    type: "service-call"
+    properties:
+      systemType: "INTERNAL"
+      integrationSystemId: "3b2e9742-139c-4750-bb76-adaf1cc9e3f0"
+      integrationSpecificationGroupId: "3b2e9742-139c-4750-bb76-adaf1cc9e3f0-orders"
+      integrationSpecificationId: "3b2e9742-139c-4750-bb76-adaf1cc9e3f0-orders-1.0.0"
+      integrationOperationId: "3b2e9742-139c-4750-bb76-adaf1cc9e3f0-orders-1.0.0-createOrder"
+      integrationOperationPath: "/orders"
+      integrationOperationMethod: "POST"
+      integrationOperationProtocolType: "http"
+      retryCount: 0
+      retryDelay: 5000
+      after: []
+      afterValidation:
+      - id: "200-application/json"
+        code: "200"
+        label: "200-application/json"
+        contentType: "application/json"
+        type: "responseValidation"
+        schema:
+          type: "object"
+          properties:
+            status:
+              type: "string"
+  dependencies:
+  - from: "e2e2000b-0000-4000-8000-000000000002"
+    to: "e2e2000b-0000-4000-8000-000000000004"
+  deployAction: "SNAPSHOT"
+  migrations: "[100, 101, 102, 103, 104, 105, 106, 107, 108]"
