@@ -69,29 +69,33 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
   const { showModal } = useModalsContext();
   const { filters, filterButton } = useServiceFilters();
 
+  const fetchServices = async () => {
+    const hasSearch = searchString.trim().length > 0;
+    const hasFilters = filters.length > 0;
+
+    let servicesArray: IntegrationSystem[];
+    if (hasSearch && hasFilters) {
+      const [searched, filtered] = await Promise.all([
+        api.searchServices(searchString.trim(), true),
+        api.filterServices(filters, true),
+      ]);
+      const filteredIds = new Set(filtered.map((s) => s.id));
+      servicesArray = searched.filter((s) => filteredIds.has(s.id));
+    } else if (hasFilters) {
+      servicesArray = await api.filterServices(filters, true);
+    } else if (hasSearch) {
+      servicesArray = await api.searchServices(searchString.trim(), true);
+    } else {
+      const all = await api.getServices("", false, true);
+      servicesArray = Array.isArray(all) ? all : [];
+    }
+
+    return servicesArray.filter((s) => s.type === getSystemType(tab));
+  };
+
   const { loading, execute: loadServices } = useAsyncRequest(
     async () => {
-      const hasSearch = searchString.trim().length > 0;
-      const hasFilters = filters.length > 0;
-
-      let servicesArray: IntegrationSystem[];
-      if (hasSearch && hasFilters) {
-        const [searched, filtered] = await Promise.all([
-          api.searchServices(searchString.trim(), true),
-          api.filterServices(filters, true),
-        ]);
-        const filteredIds = new Set(filtered.map((s) => s.id));
-        servicesArray = searched.filter((s) => filteredIds.has(s.id));
-      } else if (hasFilters) {
-        servicesArray = await api.filterServices(filters, true);
-      } else if (hasSearch) {
-        servicesArray = await api.searchServices(searchString.trim(), true);
-      } else {
-        const all = await api.getServices("", false, true);
-        servicesArray = Array.isArray(all) ? all : [];
-      }
-
-      setServices(servicesArray.filter((s) => s.type === getSystemType(tab)));
+      setServices(await fetchServices());
     },
     { initialValue: undefined },
   );
@@ -338,8 +342,18 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
         labels: labels.map((name) => ({ name, technical: false })),
       };
       if (isIntegrationSystem(record)) {
-        await api.updateService(record.id, updated);
-        await loadServices();
+        const saved = await api.updateService(record.id, updated);
+        setServices((values) =>
+          values.map((service) => (service.id === record.id ? saved : service)),
+        );
+        try {
+          setServices(await fetchServices());
+        } catch (error) {
+          notificationService.requestFailed(
+            "Failed to refresh services",
+            error,
+          );
+        }
       } else if (isSpecificationGroup(record)) {
         const res = await api.updateApiSpecificationGroup(record.id, updated);
         setSpecGroupsByService((prev) => updateLabelsInMap(prev, res));

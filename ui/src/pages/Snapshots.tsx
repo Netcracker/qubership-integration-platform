@@ -138,6 +138,7 @@ export const Snapshots: React.FC = () => {
     snapshotId: string,
     name: string,
     labels: EntityLabel[],
+    reportFailure = true,
   ) => {
     try {
       const snapshot = await api.updateSnapshot(snapshotId, name, labels);
@@ -145,7 +146,11 @@ export const Snapshots: React.FC = () => {
         state?.map((s) => (s.id === snapshotId ? snapshot : s)),
       );
     } catch (error) {
-      notificationService.requestFailed("Failed to update snapshot", error);
+      if (reportFailure) {
+        notificationService.requestFailed("Failed to update snapshot", error);
+      } else {
+        throw error;
+      }
     }
   };
 
@@ -255,19 +260,14 @@ export const Snapshots: React.FC = () => {
           permissions={{ snapshot: ["update"] }}
           fallback={<EntityLabels labels={snapshot.labels} />}
         >
-          <InlineEdit<{ labels: string[] }>
-            values={{
-              labels: snapshot.labels
-                ?.filter((l) => !l.technical)
-                .map((l) => l.name),
-            }}
-            editor={<LabelsEdit name={"labels"} />}
-            viewer={<EntityLabels labels={snapshot.labels} />}
-            onSubmit={async ({ labels }) => {
+          <LabelsEdit
+            labels={snapshot.labels}
+            onSave={async (labels) => {
               await updateSnapshot(
                 snapshot.id,
                 snapshot.name,
                 labels.map((name) => ({ name, technical: false })),
+                false,
               );
             }}
           />

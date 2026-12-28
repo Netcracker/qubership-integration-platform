@@ -22,6 +22,8 @@ const mockGetApiSpecifications =
 const mockGetSpecificationModel =
   jest.fn<(...args: unknown[]) => Promise<unknown[]>>();
 const mockGetOperations = jest.fn<(...args: unknown[]) => Promise<unknown[]>>();
+const mockUpdateSpecificationModel =
+  jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockExportServices = jest
   .fn<(...args: unknown[]) => Promise<File>>()
   .mockResolvedValue(new File([], "x"));
@@ -56,7 +58,8 @@ jest.mock("../../../../src/api/api", () => ({
     exportSpecifications: (...args: unknown[]) =>
       mockExportSpecifications(...args),
     updateApiSpecificationGroup: jest.fn(),
-    updateSpecificationModel: jest.fn(),
+    updateSpecificationModel: (...args: unknown[]) =>
+      mockUpdateSpecificationModel(...args),
   },
 }));
 
@@ -200,6 +203,7 @@ describe("ServiceApiSpecsTab operations search", () => {
       { id: "spec-1", operations: [opGet, opPost] },
     ]);
     mockGetOperations.mockResolvedValue([opServer]);
+    mockUpdateSpecificationModel.mockResolvedValue(undefined);
   });
 
   it("trims the term, requests the catalog, renders its result, and restores the model operations when cleared", async () => {
@@ -262,5 +266,47 @@ describe("ServiceApiSpecsTab operations search", () => {
       ),
     );
     expect(operationsDataSource()).toEqual([]);
+  });
+
+  it("saves specification labels and reloads the groups", async () => {
+    renderTab();
+    await waitFor(() => expect(mockGetSpecificationModel).toHaveBeenCalled());
+
+    const options = [...mockUseServicesTreeTable.mock.calls]
+      .reverse()
+      .map(
+        (call) =>
+          call[0] as {
+            storageKey?: string;
+            onUpdateLabels?: (
+              record: unknown,
+              labels: string[],
+            ) => Promise<void>;
+          },
+      )
+      .find((value) => value.storageKey === "systemParameters_groups");
+    const updateLabels = options?.onUpdateLabels;
+    expect(updateLabels).toBeDefined();
+
+    await updateLabels?.(
+      {
+        id: "spec-1",
+        name: "Users API",
+        specificationGroupId: "group-1",
+        version: "1",
+        source: "openapi",
+      },
+      ["reviewed"],
+    );
+
+    expect(mockUpdateSpecificationModel).toHaveBeenCalledWith("spec-1", {
+      id: "spec-1",
+      name: "Users API",
+      specificationGroupId: "group-1",
+      version: "1",
+      source: "openapi",
+      labels: [{ name: "reviewed", technical: false }],
+    });
+    expect(mockGetApiSpecifications).toHaveBeenCalledWith("sys-1");
   });
 });

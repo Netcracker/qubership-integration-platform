@@ -17,7 +17,6 @@ import { api } from "../../../api/api.ts";
 import { useNavigate } from "react-router-dom";
 import { Require } from "../../../permissions/Require.tsx";
 import { EntityLabels } from "../../labels/EntityLabels.tsx";
-import { InlineEdit } from "../../InlineEdit.tsx";
 import { LabelsEdit } from "../../table/LabelsEdit.tsx";
 import { ProtectedDropdown } from "../../../permissions/ProtectedDropdown.tsx";
 import { downloadFile } from "../../../misc/download-utils.ts";
@@ -97,14 +96,10 @@ export const McpServiceList: React.FC = () => {
 
   const updateSystem = useCallback(
     async (id: string, changes: MCPSystemCreateRequest) => {
-      try {
-        const system = await api.updateMcpSystem(id, changes);
-        setSystems((values) => values.map((s) => (s.id === id ? system : s)));
-      } catch (e) {
-        notificationService.requestFailed("Failed to update MCP service", e);
-      }
+      const system = await api.updateMcpSystem(id, changes);
+      setSystems((values) => values.map((s) => (s.id === id ? system : s)));
     },
-    [notificationService],
+    [],
   );
 
   const deleteSystem = useCallback(
@@ -181,15 +176,9 @@ export const McpServiceList: React.FC = () => {
           permissions={{ service: ["update"] }}
           fallback={<EntityLabels labels={system.labels} />}
         >
-          <InlineEdit<{ labels: string[] }>
-            values={{
-              labels: system.labels
-                ?.filter((l) => !l.technical)
-                .map((l) => l.name),
-            }}
-            editor={<LabelsEdit name={"labels"} />}
-            viewer={<EntityLabels labels={system.labels} />}
-            onSubmit={async ({ labels }) => {
+          <LabelsEdit
+            labels={system.labels ?? []}
+            onSave={async (labels) => {
               await updateSystem(system.id, {
                 labels: labels.map((name) => ({ name, technical: false })),
               });

@@ -40,6 +40,7 @@ const mockGetServices = jest.fn<Promise<IntegrationSystem[]>, unknown[]>();
 const mockFilterSystems = jest.fn<Promise<IntegrationSystem[]>, unknown[]>();
 const mockSearchSystems = jest.fn<Promise<IntegrationSystem[]>, unknown[]>();
 const mockGetApiSpecifications = jest.fn();
+const mockUpdateService = jest.fn();
 const mockRequestFailed = jest.fn();
 const mockNotificationService = {
   requestFailed: mockRequestFailed,
@@ -55,6 +56,10 @@ const mockNavigate = jest.fn();
 let mockCapturedEnsureLoaded:
   | ((record: unknown) => Promise<React.Key[]>)
   | undefined;
+let mockCapturedOnUpdateLabels:
+  | ((record: unknown, labels: string[]) => Promise<void>)
+  | undefined;
+let mockLatestDataSource: IntegrationSystem[] = [];
 
 let mockFilters: EntityFilterModel[] = [];
 
@@ -67,7 +72,7 @@ jest.mock("../../src/api/api", () => ({
       mockGetApiSpecifications(...args),
     exportServices: jest.fn().mockResolvedValue(new File([], "test")),
     exportContextServices: jest.fn().mockResolvedValue(new File([], "test")),
-    updateService: jest.fn(),
+    updateService: (...args: unknown[]) => mockUpdateService(...args),
     updateApiSpecificationGroup: jest.fn(),
     updateSpecificationModel: jest.fn(),
     isAutodiscoveryInProgress: (...args: unknown[]) =>
@@ -131,12 +136,19 @@ jest.mock("../../src/components/table/useTableRowExpandCollapse", () => {
 });
 
 jest.mock("../../src/components/services/ServicesTreeTable", () => ({
-  useServicesTreeTable: () => ({
-    tableElement: <table data-testid="services-table" />,
-    FilterButton: () => (
-      <button data-testid="columns-filter-button">Columns</button>
-    ),
-  }),
+  useServicesTreeTable: (options: {
+    dataSource: IntegrationSystem[];
+    onUpdateLabels: (record: unknown, labels: string[]) => Promise<void>;
+  }) => {
+    mockLatestDataSource = options.dataSource;
+    mockCapturedOnUpdateLabels = options.onUpdateLabels;
+    return {
+      tableElement: <table data-testid="services-table" />,
+      FilterButton: () => (
+        <button data-testid="columns-filter-button">Columns</button>
+      ),
+    };
+  },
   allServicesTreeTableColumns: [{ key: "name" }, { key: "protocol" }],
   getActionsColumn: () => ({ key: "actions" }),
   getServiceActions: () => [],
@@ -228,6 +240,9 @@ describe("ServicesListPage", () => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     mockCapturedEnsureLoaded = undefined;
+    mockCapturedOnUpdateLabels = undefined;
+    mockLatestDataSource = [];
+    mockUpdateService.mockReset();
     mockGetApiSpecifications.mockResolvedValue([]);
     messageInfoSpy = jest
       .spyOn(message, "info")
@@ -276,6 +291,38 @@ describe("ServicesListPage", () => {
   it("renders page without errors", () => {
     render(<ServicesList tab="external" />);
     expect(screen.getByTestId("services-table")).toBeInTheDocument();
+  });
+
+  it("keeps saved labels and reports a separate refresh failure", async () => {
+    jest.useRealTimers();
+    const service = makeService(
+      "svc-1",
+      "Service 1",
+      IntegrationSystemType.EXTERNAL,
+    );
+    const updatedService = {
+      ...service,
+      labels: [{ name: "saved-label", technical: false }],
+    };
+    const refreshError = new Error("refresh unavailable");
+    mockGetServices.mockResolvedValueOnce([service]);
+    mockUpdateService.mockResolvedValue(updatedService);
+
+    render(<ServicesList tab="external" />);
+    await waitFor(() => expect(mockGetServices).toHaveBeenCalledTimes(1));
+    mockGetServices.mockRejectedValueOnce(refreshError);
+
+    await act(async () => {
+      await mockCapturedOnUpdateLabels!(service, ["saved-label"]);
+    });
+
+    expect(mockLatestDataSource[0].labels).toEqual([
+      { name: "saved-label", technical: false },
+    ]);
+    expect(mockRequestFailed).toHaveBeenCalledWith(
+      "Failed to refresh services",
+      refreshError,
+    );
   });
 
   it("updates search input value when typing", () => {
@@ -386,9 +433,7 @@ describe("ServicesListPage", () => {
     jest.useRealTimers();
     render(<ServicesList tab="external" />);
     await waitFor(() => expect(mockGetServices).toHaveBeenCalled());
-    fireEvent.click(
-      screen.getByTestId("services-export"),
-    );
+    fireEvent.click(screen.getByTestId("services-export"));
     expect(messageInfoSpy).toHaveBeenCalledWith("No services selected");
   });
 
