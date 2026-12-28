@@ -37,7 +37,7 @@ Table contains sessions, aggregated by correlation identifier, if it is availabl
 - **Snapshot** - snapshot version of deployment.
 - **Engine** - name of the session engine domain with pod address (without port) in parentheses.
 
-Session statuses already stored before an engine upgrade remain unchanged. The engine does not recalculate them.
+**Status** values already stored before an engine upgrade remain unchanged. The engine does not recalculate them.
 
 **Control panel**
 
