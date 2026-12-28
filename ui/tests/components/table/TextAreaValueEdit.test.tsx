@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import "@testing-library/jest-dom";
+import { InlineEdit } from "../../../src/components/InlineEdit";
 import { InlineEditWithButtons } from "../../../src/components/InlineEditWithButtons";
 import { TextAreaValueEdit } from "../../../src/components/table/TextAreaValueEdit";
 
@@ -56,6 +57,31 @@ describe("TextAreaValueEdit", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByText("first")).toBeInTheDocument();
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("should discard changes without submitting when Escape is pressed", async () => {
+    const onSubmit = jest.fn();
+    render(
+      <InlineEdit
+        values={{ value: "first" }}
+        editor={<TextAreaValueEdit name="value" />}
+        viewer="first"
+        onSubmit={onSubmit}
+        initialActive
+      />,
+    );
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: "discard me" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(document.body);
+    });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "first" }));
+    expect(screen.getByRole("textbox")).toHaveValue("first");
   });
 
   it("should accept an empty value by default", async () => {
