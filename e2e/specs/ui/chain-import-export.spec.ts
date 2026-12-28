@@ -46,7 +46,7 @@ test.describe("chain export and import", () => {
     await previewStarted;
     try {
       await expect(input).toBeDisabled();
-      await expect(remove).toBeDisabled();
+      await expect(remove).toBeHidden();
       await expect(dialog.getByText("preview.zip", { exact: true })).toBeVisible();
     } finally {
       releasePreview();
