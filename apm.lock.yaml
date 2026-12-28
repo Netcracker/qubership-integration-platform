@@ -578,7 +578,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:e24e26a2000493c1d2f71d0203d7ed5c7c465a6afe3ef38fa882f19ca9375923
+  content_hash: sha256:16e4b352bb703d80f03e84124af011d37ea7c0a06b0b3b7ff84646c9d82b0d5e
 - kind: project-relative
   target: claude
   value: .claude/skills/e2e-spec-authoring
@@ -1811,7 +1811,7 @@ deployments:
   owners:
   - .
   active_owner: .
-  content_hash: sha256:e24e26a2000493c1d2f71d0203d7ed5c7c465a6afe3ef38fa882f19ca9375923
+  content_hash: sha256:16e4b352bb703d80f03e84124af011d37ea7c0a06b0b3b7ff84646c9d82b0d5e
 - kind: project-relative
   target: legacy
   value: .agents/skills/e2e-spec-authoring
@@ -2387,7 +2387,7 @@ local_deployed_file_hashes:
   .agents/skills/component-testing/references/scenarios.md: sha256:3710d298f324b193d1af17f7e9e00680e371b54f158bcf1f8e420a7228e4e56b
   .agents/skills/component-testing/references/troubleshooting.md: sha256:01e81646a46d3993bb806a4270adc20748b16d2fa816a5faf272a11290940456
   .agents/skills/component-testing/references/verification.md: sha256:f6c9f0a148618185f53fef31c0c87096cbd189890dcd06b73f07154dc0969140
-  .agents/skills/docs-authoring/SKILL.md: sha256:e24e26a2000493c1d2f71d0203d7ed5c7c465a6afe3ef38fa882f19ca9375923
+  .agents/skills/docs-authoring/SKILL.md: sha256:16e4b352bb703d80f03e84124af011d37ea7c0a06b0b3b7ff84646c9d82b0d5e
   .agents/skills/e2e-spec-authoring/SKILL.md: sha256:222b7d4c7d6a4bc5f61bee750347c9ea358044ae9ec561c455668fba5626245f
   .agents/skills/e2e-spec-authoring/browser.md: sha256:37d2810790fd6500c3fe0cbca0ac084e942334961c84bd5bee86794c485ac4f7
   .agents/skills/endpoint-mocking/SKILL.md: sha256:f35bec5f95431cce4e06087bedd6e70d0d7d102014c02137c9692993478aef4a
@@ -2453,7 +2453,7 @@ local_deployed_file_hashes:
   .claude/skills/component-testing/references/scenarios.md: sha256:3710d298f324b193d1af17f7e9e00680e371b54f158bcf1f8e420a7228e4e56b
   .claude/skills/component-testing/references/troubleshooting.md: sha256:01e81646a46d3993bb806a4270adc20748b16d2fa816a5faf272a11290940456
   .claude/skills/component-testing/references/verification.md: sha256:f6c9f0a148618185f53fef31c0c87096cbd189890dcd06b73f07154dc0969140
-  .claude/skills/docs-authoring/SKILL.md: sha256:e24e26a2000493c1d2f71d0203d7ed5c7c465a6afe3ef38fa882f19ca9375923
+  .claude/skills/docs-authoring/SKILL.md: sha256:16e4b352bb703d80f03e84124af011d37ea7c0a06b0b3b7ff84646c9d82b0d5e
   .claude/skills/e2e-spec-authoring/SKILL.md: sha256:222b7d4c7d6a4bc5f61bee750347c9ea358044ae9ec561c455668fba5626245f
   .claude/skills/e2e-spec-authoring/browser.md: sha256:37d2810790fd6500c3fe0cbca0ac084e942334961c84bd5bee86794c485ac4f7
   .claude/skills/endpoint-mocking/SKILL.md: sha256:f35bec5f95431cce4e06087bedd6e70d0d7d102014c02137c9692993478aef4a
