@@ -823,6 +823,7 @@ export const ImportChains: React.FC<ImportChainsProps> = ({ onSuccess }) => {
               key={1}
               rootClassName="flex-dragger"
               multiple={false}
+              disabled={loading}
               fileList={fileList}
               beforeUpload={() => false}
               onChange={(info) => setFileList(info.fileList)}

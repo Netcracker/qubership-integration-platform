@@ -15,8 +15,52 @@
 import { test, expect } from "../../support/page-guard.js";
 import { ChainsPage } from "../../pages/ChainsPage.js";
 import { callToken, tokenized } from "../../support/run.js";
+import { waitForDialogReady } from "../../support/dialog-ready.js";
 
 test.describe("chain export and import", () => {
+  test("keeps the selected archive while its preview loads", async ({ page, catalog, folder, run }) => {
+    const chain = await catalog.createChain(tokenized(run, callToken("ui-import-preview")), folder.id);
+    await catalog.createElement(chain.id, "log-record");
+    const archive = await catalog.exportChains([chain.id]);
+    await catalog.deleteChain(chain.id);
+
+    const chains = new ChainsPage(page);
+    await chains.gotoFolder(folder.id);
+    await page.getByTestId("chains-import").click();
+    const dialog = page.getByRole("dialog", { name: "Import", exact: true });
+    await waitForDialogReady(dialog);
+    const input = dialog.locator('input[type="file"]');
+    await input.setInputFiles({ name: "preview.zip", mimeType: "application/zip", buffer: archive });
+    const remove = dialog.getByRole("button", { name: "Remove file", exact: true });
+    await expect(remove).toBeEnabled();
+
+    let releasePreview!: () => void;
+    const previewReleased = new Promise<void>((resolve) => { releasePreview = resolve; });
+    await page.route("**/v3/import/preview", async (route) => {
+      const response = await route.fetch();
+      await previewReleased;
+      await route.fulfill({ response });
+    });
+    const previewStarted = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/v3/import/preview"));
+    await dialog.getByRole("button", { name: "Next", exact: true }).click();
+    await previewStarted;
+    try {
+      await expect(input).toBeDisabled();
+      await expect(remove).toBeDisabled();
+      await expect(dialog.getByText("preview.zip", { exact: true })).toBeVisible();
+    } finally {
+      releasePreview();
+    }
+
+    await expect(dialog.getByRole("row").filter({ hasText: chain.id })).toContainText(chain.name);
+    const committed = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname.endsWith("/v3/import"));
+    await dialog.getByRole("button", { name: /Import$/ }).click();
+    const body = (await committed).postDataBuffer();
+    expect(body?.includes(archive), "the import submits the archive whose preview was shown").toBe(true);
+    await expect(dialog.getByRole("row").filter({ hasText: chain.id })).toContainText("Created");
+    expect((await catalog.getChain(chain.id)).parentId).toBe(folder.id);
+  });
+
   test("an exported chain imports back into its folder", async ({ page, catalog, folder, run }) => {
     const chain = await catalog.createChain(tokenized(run, callToken("ui-chain-export")), folder.id);
     await catalog.createElement(chain.id, "log-record");
