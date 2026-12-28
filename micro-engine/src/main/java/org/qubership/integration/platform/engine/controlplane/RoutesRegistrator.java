@@ -29,11 +29,19 @@ import static org.qubership.integration.platform.engine.rest.RestApiConstants.V1
 public class RoutesRegistrator {
     private static final Logger LOG = LoggerFactory.getLogger(RoutesRegistrator.class);
 
+    static final String SDS_PATH = "/sds";
+
     private final RoutesRestRegistrationProcessor routesRestRegistrationProcessor;
     private final EngineInfo engineInfo;
 
     @ConfigProperty(name = "cip.control-plane.routes.public.v1-prefix")
     String publicRoutePrefixV1;
+
+    @ConfigProperty(name = "cip.sds.enabled", defaultValue = "false")
+    boolean sdsEnabled;
+
+    @ConfigProperty(name = "cloud.microservice.name", defaultValue = "")
+    String microserviceName;
 
     @Inject
     public RoutesRegistrator(
@@ -63,6 +71,9 @@ public class RoutesRegistrator {
                 RouteType.PUBLIC
             )
         );
+        if (sdsEnabled) {
+            routes.add(new RouteEntry("/" + microserviceName + SDS_PATH, SDS_PATH, RouteType.INTERNAL));
+        }
         try {
             routesRestRegistrationProcessor.postRoutes(routes);
         } catch (Exception e) {
