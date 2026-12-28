@@ -75,6 +75,7 @@ public class MapperProcessor implements Processor {
 
     private final DefaultAtlasContextFactory factory;
     private final ObjectMapper objectMapper;
+    private final com.fasterxml.jackson.databind.ObjectMapper atlasMappingObjectMapper;
 
     @Value("${cip.mapper.cache-enabled}")
     private boolean cacheEnabled;
@@ -84,6 +85,7 @@ public class MapperProcessor implements Processor {
         DefaultAtlasFunctionResolver.getInstance(); // To fix time when function factories are loaded
         this.factory = DefaultAtlasContextFactory.getInstance();
         this.objectMapper = objectMapper;
+        this.atlasMappingObjectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
     }
 
     @Override
@@ -145,7 +147,7 @@ public class MapperProcessor implements Processor {
     private AtlasMapping getAtlasMappingObj(String mappingConfig) throws IOException {
         String mapping = StringEscapeUtils.unescapeXml(mappingConfig);
         StringReader stringReader = new StringReader(mapping);
-        return objectMapper.readValue(stringReader, AtlasMapping.class);
+        return atlasMappingObjectMapper.readValue(stringReader, AtlasMapping.class);
     }
 
     private void throwExceptionOnErrors(Exchange exchange, AtlasSession session) throws Exception {
