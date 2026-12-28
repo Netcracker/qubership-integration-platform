@@ -130,6 +130,11 @@ func stopMessage(reason string, failure PublicationFailure) (string, error) {
 	if reason != "publish-stopped" && failure != "" {
 		return "", fmt.Errorf("publication failure requires a publication stop")
 	}
+	if hold, ok := strings.CutPrefix(reason, "refresh-"); ok {
+		if message := documentationSkipMessage(hold); message != "" {
+			return "Documentation review stopped during reassessment. " + message, nil
+		}
+	}
 	switch reason {
 	case "needs-human":
 		return "Documentation review needs input. See the workflow summary for the question." + retryWork, nil

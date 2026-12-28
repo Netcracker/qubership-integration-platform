@@ -95,6 +95,20 @@ mention in a merged help PR leaves the issue eligible. The queue processes selec
 queue run claims the issue and its implementing changes after preparation. Manual and automatic runs
 share a queue for each issue. Actions runs one applied publication job at a time across the repository.
 
+When `main` changes while an issue waits for a runner, the queue checks the revision from checkout
+before it starts Jev or the author. It prepares the issue again once in the same Actions run.
+The same retry applies if the revision changes during the claim or the publisher rejects a stale
+assessment before writing a result. The new assessment has its own artifacts ending in `-refresh`.
+The queue checks the issue and implementing changes again. If someone reopens a closed issue,
+edits its requirements, or moves it out of **In doc review**, reassessment stops.
+The queue updates the original progress comment if it created one. If the first claim failed
+before the queue posted a comment, check the run summary.
+
+**Re-run failed jobs** keeps the original claim and links the result to the latest attempt.
+If both assessments used a model, the signature includes usage from both. It omits totals for incomplete measurements.
+If the second assessment also goes stale, inspect the run before starting a manual review.
+A manual run of **QIP documentation agent** leaves the revision check to the publisher and skips automatic reassessment.
+
 The progress comment links to the run. The publisher edits that comment when it has a decision. If work or
 publication stops, a final job updates the same comment with the reason and recovery instructions. If GitHub
 cancels that job too, the original run link remains available.
@@ -114,7 +128,7 @@ assess the issue again against the current default branch. For a manual run, sta
 `operation=run`. If publication already has a saved record, use **Re-run failed jobs** after the blocking PRs close.
 If the publisher reports a stale assessment, reconcile any saved publication before starting a fresh assessment.
 
-If a claimed run stops before documentation work or publication starts, a later queue run can try again. Once either
+The queue checks every attempt from the original claim onward. If none started documentation work or publication, a later queue run can try again. Once either
 step starts, the queue skips the same issue and implementing changes on later runs unless publication waits for an
 overlapping documentation PR. This also applies to duplicate and not-planned issues that go straight to publication.
 Use the manual `run` operation to retry after inspecting the queue run. If a publication is still open, use

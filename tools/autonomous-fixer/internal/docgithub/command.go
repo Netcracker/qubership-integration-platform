@@ -70,6 +70,8 @@ func documentationSkipMessage(reason string) string {
 		return "The documentation queue already published a result for these implementing changes."
 	case "basis-already-attempted":
 		return "The documentation queue already attempted these implementing changes."
+	case "issue-reopened":
+		return "The issue reopened after the first assessment. Check the issue before retrying."
 	case "basis-changed":
 		return "The issue or implementing pull requests changed after discovery."
 	case "intake-unavailable", "prior-work-unavailable":

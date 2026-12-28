@@ -101,6 +101,42 @@ func TestDocumentationVerificationEvidence(t *testing.T) {
 	}
 }
 
+func TestSilentCheckOutputNeedsItsOwnExitReport(t *testing.T) {
+	const success = "command=git diff --check\nexit_code=0\n"
+	root := t.TempDir()
+	output := filepath.Join(root, "diff-check.out")
+	report := filepath.Join(root, "diff-check-result.txt")
+	for _, tt := range []struct {
+		name, outcome, log, receipt string
+		omit                        bool
+	}{
+		{"silent success", "pass", "", success, true},
+		{"output contains a warning", "pass", "warning", success, false},
+		{"failed check", "fail", "", success, false},
+		{"command failed", "pass", "", "command=git diff --check\nexit_code=1\n", false},
+		{"unrelated evidence", "pass", "", "Read the help page.", false},
+		{"missing command", "pass", "", "command=\nexit_code=0\n", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := os.WriteFile(output, []byte(tt.log), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(report, []byte(tt.receipt), 0600); err != nil {
+				t.Fatal(err)
+			}
+			checks := []workcycle.Result{{ID: "diff_check", Outcome: tt.outcome, Evidence: []string{output, report}}}
+			omitSilentCheckOutput(checks, root)
+			want := []string{output, report}
+			if tt.omit {
+				want = []string{report}
+			}
+			if !slices.Equal(checks[0].Evidence, want) {
+				t.Errorf("evidence = %v, want %v", checks[0].Evidence, want)
+			}
+		})
+	}
+}
+
 func TestDocumentationNativeFlow(t *testing.T) {
 	for _, noChange := range []bool{false, true} {
 		t.Run(map[bool]string{false: "write-review-verify", true: "no-change"}[noChange], func(t *testing.T) {
@@ -637,6 +673,44 @@ func TestDocumentationLocalRepairIgnoresUnreferencedBuildLinks(t *testing.T) {
 		r := workcycle.Response{Evidence: []string{bad, ref}}
 		if _, err := d.repairDocumentationEvidence(t.Context(), cfg, stage, evidence, nil, "", r, d.verifyArtifacts(r, evidence)); doccycle.RejectionCodeOf(err) != string(doccycle.RejectedEvidenceScope) {
 			t.Fatalf("expected rejection of %q outside the stage, got %v", ref, err)
+		}
+	}
+}
+
+func TestAuthorReadsSelectedTriageAttachmentsWithoutAPlan(t *testing.T) {
+	runtime := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Text: `{"documentation":{"decision":"no_change","issue_comment":"Covered."}}`}, hostedAuthorTurn{})
+	cfg := triageFixture(t, triageClassifier{"needed", "missing_guidance", "change_related", 1})
+	cfg.Hosted, cfg.Workflow = true, ""
+	cfg.RuntimeBinary, cfg.Profile, cfg.Environment = runtime.RuntimeBinary, runtime.Profile, runtime.Environment
+	cfg.Context.AttachmentsAsFiles = true
+	cfg.Context.Attachments = []string{"changes.json", "decisions.json"}
+	for i, old := range []string{"packet.json", "jev-report.json"} {
+		if err := os.Rename(filepath.Join(cfg.TaskDirectory, old), filepath.Join(cfg.TaskDirectory, cfg.Context.Attachments[i])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg.DocumentationTriage.PacketPath = "changes.json"
+	cfg.DocumentationTriage.ReportPath = filepath.Join(cfg.TaskDirectory, "decisions.json")
+	d, err := PrepareDocumentation(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.Run(t.Context(), workcycle.Invocation{Stage: doccycle.AuthorStage, Request: d.Request}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(cfg.OutputDirectory, "step-0001-docs-author", "prompt.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := string(data)
+	for _, file := range []string{"packet.json", "jev-report.json", "plan.json"} {
+		if strings.Contains(prompt, file) {
+			t.Errorf("prompt refers to unavailable %s", file)
+		}
+	}
+	for _, file := range cfg.Context.Attachments {
+		if !strings.Contains(prompt, filepath.Join(cfg.TaskDirectory, file)) {
+			t.Errorf("prompt omits the absolute path for %s", file)
 		}
 	}
 }

@@ -73,6 +73,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      issues: read
       pull-requests: read
     uses: ./.github/workflows/_agent-weekly-report.yaml
     secrets:

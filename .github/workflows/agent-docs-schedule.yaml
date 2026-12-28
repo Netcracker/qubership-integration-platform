@@ -225,7 +225,7 @@ jobs:
           if-no-files-found: error
 
   process:
-    name: "Process documentation issue #${{ matrix.candidate.issue }}"
+    name: "Documentation #${{ matrix.candidate.issue }}"
     needs: discover
     if: >-
       ${{ !cancelled() && needs.discover.result == 'success' &&
@@ -238,11 +238,9 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: ./.github/workflows/agent-docs.yaml
+    uses: ./.github/workflows/agent-docs-item.yaml
     with:
       issue: ${{ format('{0}', matrix.candidate.issue) }}
-      operation: run
-      apply: true
       scheduled_basis: ${{ matrix.candidate.basis }}
       binary_id: ${{ needs.discover.outputs.binary_id }}
     secrets:

@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "taskId": "qip-1",
+  "repository": "org/repo",
+  "issueNumber": 1,
+  "revision": 2,
+  "phase": "queued",
+  "desired": "running",
+  "generation": 1,
+  "initiator": "alice",
+  "mode": "hosted",
+  "controllerSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "contract": {
+    "version": 1,
+    "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "trustedSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "requirementsSha256": "45fec269213d9615c3fbb9af298bfb3882c9d2fce8bb505a117f2b9a2fa606b3",
+    "scopePaths": [
+      "engine"
+    ],
+    "allowCiChanges": false,
+    "criteria": []
+  },
+  "attempt": {
+    "id": "qip-1/attempt/1",
+    "number": 1,
+    "baseSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "executions": [
+    {
+      "id": "qip-1/execution/1",
+      "mode": "hosted",
+      "attemptId": "qip-1/attempt/1",
+      "generation": 1,
+      "contractVersion": 1,
+      "trustedSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "stage": "work",
+      "status": "planned",
+      "run": null,
+      "command": {
+        "type": "fix",
+        "actor": "alice",
+        "commentId": 10
+      }
+    }
+  ],
+  "workItems": [],
+  "decisions": [],
+  "stopEpisodes": [],
+  "effects": [
+    {
+      "id": "qip-1/execution/1/dispatch/1",
+      "kind": "dispatch",
+      "executionId": "qip-1/execution/1",
+      "generation": 1,
+      "status": "confirmed",
+      "payload": {
+        "contractVersion": 1,
+        "trustedSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "result": {
+        "runId": 500,
+        "runAttempt": 1
+      }
+    }
+  ],
+  "receipts": [
+    "[\"comment\",\"10\"]"
+  ],
+  "candidate": null,
+  "replan": false,
+  "noChangeConfirmed": false
+}

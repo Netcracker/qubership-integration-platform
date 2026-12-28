@@ -243,3 +243,23 @@ func TestPartialDocumentationUsage(t *testing.T) {
 		u.Models = append(u.Models, Signature{Model: "classifier", USD: pointer(.001)})
 	}
 }
+
+func TestDocumentationRefreshIncludesBothAssessments(t *testing.T) {
+	jev := Signature{Model: "jev", Output: pointer(int64(11)), USD: pointer(0.001)}
+	author := Signature{Model: "luna", Effort: "medium", Output: pointer(int64(100)), USD: pointer(0.02)}
+	first := DocumentationUsage{Signature: jev}
+	second := DocumentationUsage{Signature: Signature{Model: "luna", Effort: "medium", Output: pointer(int64(111)), USD: pointer(0.021)}, Models: []Signature{author, jev}}
+	total := second.WithPrevious(&first)
+	want := "Model usage (included in total) `luna medium out=100 usd=0.02` · `jev out=22 usd=0.002`\n\n<sub>🤖 luna medium out=122 usd=0.022</sub>"
+	if total.Line() != want {
+		t.Errorf("signature = %q, want %q", total.Line(), want)
+	}
+	first.USD = nil
+	partial := second.WithPrevious(&first)
+	if partial.USD != nil || partial.Output == nil || *partial.Output != 122 || second.Models[1].USD == nil || *second.Models[1].Output != 11 {
+		t.Errorf("partial = %+v, second = %+v", partial, second)
+	}
+	if got := (DocumentationUsage{}).WithPrevious(&first); got.Line() != first.Line() {
+		t.Errorf("stopped refresh signature = %q, want %q", got.Line(), first.Line())
+	}
+}

@@ -101,12 +101,16 @@ func DecodeStateComment(body string) (*State, error) {
 	return &state, nil
 }
 
+type taskBinding struct {
+	repository string
+	issue      int64
+	taskID     string
+}
+
 type CommentStore struct {
+	taskBinding
 	client           *GitHubClient
-	repository       string
-	issue            int64
 	authors          EngineeringAuthors
-	taskID           string
 	canonicalUpdated string
 	canonicalID      int64
 	canonicalAuthor  GitHubUser
@@ -115,9 +119,9 @@ type CommentStore struct {
 }
 
 func NewEngineeringCommentStore(client *GitHubClient, repo string, issue int64, authors EngineeringAuthors, taskID string) *CommentStore {
-	return &CommentStore{client: client, repository: repo, issue: issue, authors: authors, taskID: taskID}
+	return &CommentStore{client: client, authors: authors, taskBinding: taskBinding{repo, issue, taskID}}
 }
-func (s *CommentStore) binding(state *State) bool {
+func (s taskBinding) matches(state *State) bool {
 	return state != nil && state.Repository == s.repository && state.IssueNumber == s.issue && state.TaskID == s.taskID
 }
 func (s *CommentStore) inspect(ctx context.Context) (*State, error) {
@@ -128,40 +132,79 @@ func (s *CommentStore) inspect(ctx context.Context) (*State, error) {
 	if err != nil {
 		return nil, err
 	}
-	var marked []Comment
-	for _, item := range items {
-		var comment Comment
-		if json.Unmarshal(item, &comment) != nil {
+	comments := make([]Comment, len(items))
+	for i, item := range items {
+		if err := json.Unmarshal(item, &comments[i]); err != nil {
 			return nil, fmt.Errorf("invalid comment")
 		}
-		if s.authors.Contains(comment.User) && strings.Contains(comment.Body, stateMarker) {
-			marked = append(marked, comment)
-		}
 	}
-	if len(marked) > 1 {
-		return nil, fmt.Errorf("duplicate state comments")
-	}
-	if s.canonicalID != 0 && (len(marked) != 1 || marked[0].ID != s.canonicalID || marked[0].User != s.canonicalAuthor) {
-		return nil, fmt.Errorf("canonical state comment changed")
-	}
-	if len(marked) == 0 {
-		return nil, nil
-	}
-	s.canonicalUpdated = marked[0].UpdatedAt
-	s.canonicalID = marked[0].ID
-	s.canonicalAuthor = marked[0].User
-	if s.canonicalID <= 0 {
-		return nil, fmt.Errorf("invalid state comment identity")
-	}
-	state, err := DecodeStateComment(marked[0].Body)
+	comment, state, err := s.canonicalComment(comments, s.authors.Contains)
 	if err != nil {
 		return nil, err
 	}
-	if !s.binding(state) {
-		return nil, fmt.Errorf("state belongs to another task")
+	if s.canonicalID != 0 && (comment.ID != s.canonicalID || comment.User != s.canonicalAuthor) {
+		return nil, fmt.Errorf("canonical state comment changed")
 	}
+	s.canonicalUpdated, s.canonicalID, s.canonicalAuthor = comment.UpdatedAt, comment.ID, comment.User
 	return state, nil
 }
+
+func (s taskBinding) canonicalComment(comments []Comment, trusted func(GitHubUser) bool) (Comment, *State, error) {
+	var marked Comment
+	for _, comment := range comments {
+		if !trusted(comment.User) || !strings.Contains(comment.Body, stateMarker) {
+			continue
+		}
+		if marked.ID != 0 {
+			return Comment{}, nil, fmt.Errorf("duplicate state comments")
+		}
+		if comment.ID <= 0 {
+			return Comment{}, nil, fmt.Errorf("invalid state comment identity")
+		}
+		marked = comment
+	}
+	if marked.ID == 0 {
+		return Comment{}, nil, nil
+	}
+	state, err := DecodeStateComment(marked.Body)
+	if err != nil {
+		return Comment{}, nil, err
+	}
+	if !s.matches(state) {
+		return Comment{}, nil, fmt.Errorf("state belongs to another task")
+	}
+	return marked, state, nil
+}
+
+func WorkerDeliveryWarning(repo string, issue int64, run RunIdentity, comments []Comment, publisher string) string {
+	task := taskBinding{repo, issue, fmt.Sprintf("qip-%d", issue)}
+	_, state, err := task.canonicalComment(comments, func(user GitHubUser) bool {
+		return user.ID > 0 && user.Type == "Bot" && user.Login == ActionsBotLogin ||
+			publisher != "" && matchesOrganizationBot(user, publisher)
+	})
+	if err != nil {
+		return "Could not verify the worker result in the issue."
+	}
+	return state.deliveryWarning(run)
+}
+
+func (state *State) deliveryWarning(run RunIdentity) string {
+	if state == nil || state.Phase != "working" && state.Phase != "queued" {
+		return ""
+	}
+	for _, index := range active(state) {
+		execution := state.Executions[index]
+		if target := state.executionRun(execution); target == nil || *target != run {
+			continue
+		}
+		if state.Desired == "running" && state.hasNewerRequirements(execution) {
+			return "The worker finished before the controller applied the issue edit. Check the updated requirements before using /agent retry."
+		}
+		return "Worker finished but the issue still says " + state.Phase + ". Check the result with reconcile-run."
+	}
+	return ""
+}
+
 func (s *CommentStore) ReadState(ctx context.Context) (StateRead, error) {
 	if s.unknown {
 		return StateRead{Status: "unknown", Reason: "state-comment-invalid"}, nil
@@ -186,7 +229,7 @@ func (s *CommentStore) WriteState(ctx context.Context, state *State) error {
 	if s.observed != nil {
 		revision = s.observed.Revision
 	}
-	if !s.binding(state) || state.Revision != revision+1 {
+	if !s.matches(state) || state.Revision != revision+1 {
 		return fmt.Errorf("task state revision or identity changed")
 	}
 	body, err := EncodeStateComment(state)

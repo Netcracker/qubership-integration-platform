@@ -188,7 +188,7 @@ func reportPublicationFailure(err error) error {
 	return errors.Join(err, writeErr, output.Close())
 }
 
-func recordScheduleStop(ctx context.Context, prepared string, issue int, stop docgithub.ScheduleStop, signature string) error {
+func recordScheduleStop(ctx context.Context, prepared string, issue int, stop docgithub.ScheduleStop, signature string, previous *agentsignature.DocumentationUsage) error {
 	if !filepath.IsAbs(prepared) || issue <= 0 {
 		return fmt.Errorf("record-stop requires an absolute prepared directory and a positive issue number")
 	}
@@ -204,9 +204,10 @@ func recordScheduleStop(ctx context.Context, prepared string, issue int, stop do
 		return err
 	}
 	stop.Current = attempt
-	if err = json.Unmarshal([]byte(signature), &stop.Signature); err != nil {
+	if err = json.Unmarshal([]byte(signature), &stop.Signature); err != nil || stop.Signature.Validate() != nil {
 		return fmt.Errorf("invalid documentation usage signature")
 	}
+	stop.Signature = stop.Signature.WithPrevious(previous)
 	client, err := github(plan.Repository)
 	if err != nil {
 		return err

@@ -75,7 +75,7 @@ func TestDocumentationWorkflowCredentialsStayInTrustedSteps(t *testing.T) {
 				}
 				_, process, _ := strings.Cut(source, "\n  process:\n")
 				process, _, _ = strings.Cut(process, "\n  reply:\n")
-				if !strings.Contains(process, "uses: ./.github/workflows/agent-docs.yaml") {
+				if !strings.Contains(process, "uses: ./.github/workflows/agent-docs-item.yaml") {
 					t.Error("the schedule must call the reusable documentation workflow")
 				}
 				for _, name := range []string{"GH_ACCESS_TOKEN", "AGENT_DOCS_GITHUB_TOKEN"} {
@@ -171,5 +171,62 @@ func TestDocsQueueProcessesEligibleIssuesWhenCommandAuthorizationIsSkipped(t *te
 	want := "${{ !cancelled() && needs.discover.result == 'success' && needs.discover.outputs.apply == 'true' && needs.discover.outputs.has_issues == 'true' }}"
 	if got != want {
 		t.Errorf("process condition = %q, want %q", got, want)
+	}
+}
+
+func TestQueuedDocumentationRefreshesOnceWithTheOriginalBasis(t *testing.T) {
+	data, err := os.ReadFile("../../../../.github/workflows/agent-docs-item.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, retry, ok := strings.Cut(string(data), "\n  refresh:\n")
+	if !ok || !strings.Contains(first, "allow_refresh: true") || strings.Contains(retry, "allow_refresh: true") {
+		t.Fatal("only the first assessment may request a new plan")
+	}
+	_, condition, _ := strings.Cut(retry, "\n    if: ")
+	condition, _, _ = strings.Cut(condition, "\n")
+	if condition != "${{ !cancelled() && needs.assess.result == 'success' && needs.assess.outputs.refresh == 'true' }}" {
+		t.Fatal("the queue must require a successful refresh request before it runs a second assessment")
+	}
+	for _, part := range []string{first, retry} {
+		for _, field := range []string{
+			"uses: ./.github/workflows/agent-docs.yaml",
+			"issue: ${{ inputs.issue }}",
+			"scheduled_basis: ${{ inputs.scheduled_basis }}",
+			"binary_id: ${{ inputs.binary_id }}",
+		} {
+			if !strings.Contains(part, field) {
+				t.Errorf("documentation assessment missing %q", field)
+			}
+		}
+	}
+}
+
+func TestDocumentationRefreshPreservesClaimAndUsage(t *testing.T) {
+	for filename, keys := range map[string][]string{
+		"agent-docs.yaml": {
+			"if: inputs.apply && inputs.scheduled_basis != ''",
+			"REFRESH_FROM_STATE: ${{ inputs.refresh_from_state }}",
+			"issue_state: ${{ steps.prepare.outputs.issue_state }}",
+			"value: ${{ jobs.prepare.outputs.issue_state }}",
+			"inputs.claim_artifact", "inputs.claim_attempt", "inputs.previous_usage",
+			"Record a stopped documentation refresh",
+		},
+		"agent-docs-item.yaml": {
+			"refresh_from_state: ${{ needs.assess.outputs.issue_state }}",
+			"claim_artifact: ${{ needs.assess.outputs.claim_artifact }}",
+			"claim_attempt: ${{ needs.assess.outputs.claim_attempt }}",
+			"previous_usage: ${{ needs.assess.outputs.usage }}",
+		},
+	} {
+		data, err := os.ReadFile("../../../../.github/workflows/" + filename)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range keys {
+			if !strings.Contains(string(data), key) {
+				t.Errorf("%s is missing %q", filename, key)
+			}
+		}
 	}
 }

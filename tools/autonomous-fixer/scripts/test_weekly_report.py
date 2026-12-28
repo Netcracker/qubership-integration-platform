@@ -1,19 +1,266 @@
+import base64
 import unittest
 from datetime import date
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from weekly_report import (
     WORKFLOWS,
     GitHub,
+    check_worker_delivery,
     collect,
+    delivery_checks,
     job_seconds,
     previous_metrics,
     previous_week,
+    prior_failures,
     recovered_docs,
     render,
 )
+
+
+class DeliveryChecksTest(unittest.TestCase):
+    def test_delivery_matches_the_admitted_attempt_after_a_rerun(self):
+        api = GitHub("org/repo")
+        state = (Path(__file__).parent / "testdata/queued-worker.json").read_bytes()
+        comment = {
+            "id": 55,
+            "user": {"id": 99, "type": "Bot", "login": "github-actions[bot]"},
+            "body": "<!-- qip-agent-state:v1 "
+            + base64.b64encode(state).decode()
+            + " -->",
+        }
+        run = {
+            "id": 500,
+            "display_title": "qip-agent-work|1|qip-1/execution/1|1|1",
+            "run_attempt": 2,
+            "status": "completed",
+            "html_url": "worker",
+        }
+        unrelated = {**run, "id": 501}
+        pending = {**run, "status": "in_progress", "run_attempt": 1}
+        runs = {workflow: [] for workflow in WORKFLOWS}
+        workers = [unrelated, run, pending]
+        runs["agent-work.yaml"] = workers
+        with patch.object(api, "pages", return_value=[({}, [comment])]):
+            check_worker_delivery(api, workers)
+        self.assertNotIn("delivery_warning", pending)
+        self.assertNotIn("delivery_warning", unrelated)
+        checks = delivery_checks(runs, {}, {})
+        self.assertEqual(list(checks.values()), [[(1, "worker/attempts/1")]])
+        self.assertIn("reconcile-run", next(iter(checks)))
+
+    def test_recovery_uses_the_failed_attempt_time_before_a_rerun(self):
+        manual = {
+            "id": 20,
+            "html_url": "manual",
+            "run_attempt": 2,
+            "run_number": 10,
+            "display_title": "qip-docs|42|run",
+            "conclusion": "success",
+            "updated_at": "2026-12-22T11:00:00Z",
+        }
+        publication = {
+            "id": 21,
+            "conclusion": "success",
+            "created_at": "2026-12-22T08:00:00Z",
+        }
+        jobs = {
+            20: [
+                {
+                    "run_attempt": 1,
+                    "conclusion": "failure",
+                    "completed_at": "2026-12-22T09:00:00Z",
+                }
+            ],
+            21: [
+                {
+                    "name": "Process documentation issue #42 / publish",
+                    "run_attempt": 1,
+                    "conclusion": "success",
+                    "completed_at": "2026-12-22T10:00:00Z",
+                }
+            ],
+        }
+        receipts = {
+            21: [
+                {
+                    "plan": {"issue_number": 42},
+                    "applied": True,
+                    "status": "completed",
+                    "decision": "no_change",
+                }
+            ]
+        }
+        earlier = prior_failures({"agent-docs.yaml": [manual]}, jobs)
+        recovered = recovered_docs([manual], [publication], receipts, earlier, jobs)
+        self.assertEqual(set(recovered), {42})
+        self.assertEqual(recovered[42][0][0]["html_url"], "manual/attempts/1")
+        jobs[21][0]["completed_at"] = "2026-12-22T08:30:00Z"
+        self.assertFalse(
+            recovered_docs([manual], [publication], receipts, earlier, jobs)
+        )
+
+    def test_refresh_question_is_visible_after_a_successful_claim(self):
+        runs = {workflow: [] for workflow in WORKFLOWS}
+        runs["agent-control.yaml"] = [{"id": 50, "html_url": "command"}]
+        prefix = "Documentation command / Documentation #1 / Recheck / Process documentation issue #1 / "
+        job = {"conclusion": "success", "run_attempt": 1}
+        jobs = {
+            50: [
+                {**job, "name": prefix + "Work on documentation issue #1"},
+                {
+                    **job,
+                    "name": prefix + "record_stop",
+                    "steps": [
+                        {
+                            "name": "Record a stopped documentation refresh",
+                            "conclusion": "skipped",
+                        },
+                        {
+                            "name": "Update the documentation claim",
+                            "started_at": "2026-12-22T09:00:00Z",
+                            "conclusion": "success",
+                        },
+                    ],
+                },
+            ]
+        }
+        self.assertEqual(
+            list(delivery_checks(runs, jobs, {}).values()),
+            [[(1, "command/attempts/1")]],
+        )
+        jobs[50][1]["name"] = "Process documentation issue #1 / record_stop"
+        self.assertFalse(delivery_checks(runs, jobs, {}))
+
+    def test_receipt_time_comes_from_the_publication_attempt(self):
+        runs = {workflow: [] for workflow in WORKFLOWS}
+        runs["agent-docs-schedule.yaml"] = [
+            {"id": 21, "html_url": "queue", "created_at": "2026-12-22T09:00:00Z"}
+        ]
+        runs["agent-docs.yaml"] = [
+            {"id": 20, "html_url": "manual", "created_at": "2026-12-21T09:00:00Z"}
+        ]
+        failure = {
+            "name": "Documentation #42 / Process documentation issue #42 / publish",
+            "conclusion": "failure",
+            "completed_at": "2026-12-22T09:15:00Z",
+            "run_attempt": 1,
+        }
+        success = {
+            "name": "publish",
+            "conclusion": "success",
+            "completed_at": "2026-12-22T12:05:00Z",
+            "run_attempt": 2,
+        }
+        jobs = {21: [failure], 20: [success]}
+        receipt = {
+            "publication_attempt": 2,
+            "applied": True,
+            "status": "completed",
+            "decision": "no_change",
+            "plan": {"issue_number": 42},
+        }
+        self.assertFalse(delivery_checks(runs, jobs, {20: [receipt]}))
+        success["completed_at"] = "2026-12-22T08:05:00Z"
+        self.assertEqual(
+            list(delivery_checks(runs, jobs, {20: [receipt]}).values()),
+            [[(42, "queue/attempts/1")]],
+        )
+
+    def test_refresh_hold_is_visible_even_when_the_job_succeeds(self):
+        runs = {workflow: [] for workflow in WORKFLOWS}
+        runs["agent-docs-schedule.yaml"] = [{"id": 21, "html_url": "queue"}]
+        step = {
+            "name": "Record a stopped documentation refresh",
+            "started_at": "2026-12-22T10:00:00Z",
+            "conclusion": "success",
+        }
+        job = {
+            "name": "Documentation #42 / Recheck / Process documentation issue #42 / record_stop",
+            "conclusion": "success",
+            "run_attempt": 2,
+            "steps": [step],
+        }
+        self.assertEqual(
+            list(delivery_checks(runs, {21: [job]}, {}).values()),
+            [[(42, "queue/attempts/2")]],
+        )
+        step["conclusion"] = "skipped"
+        self.assertFalse(delivery_checks(runs, {21: [job]}, {}))
+
+    def test_report_lists_unconfirmed_results_per_issue_and_links_the_run(self):
+        api = GitHub("org/repo")
+        runs = {workflow: [] for workflow in WORKFLOWS}
+
+        def run(number, conclusion):
+            return {
+                "id": number,
+                "run_number": number,
+                "conclusion": conclusion,
+                "run_attempt": 1,
+                "html_url": f"{api.url}/actions/runs/{number}",
+                "display_title": "QIP documentation queue",
+            }
+
+        worker = dict(
+            run(10, "success"),
+            display_title="qip-agent-work|888|qip-888/execution/1|1|1",
+            delivery_warning="Worker finished but the issue still says working.",
+        )
+        runs["agent-work.yaml"] = [worker]
+        failed, recovered = run(20, "failure"), run(21, "success")
+        runs["agent-docs-schedule.yaml"] = [failed, recovered]
+        jobs = {
+            20: [
+                {
+                    "name": f"Process documentation issue #{issue} / {stage}",
+                    "conclusion": "failure",
+                    "run_attempt": 1,
+                    "steps": [],
+                }
+                for issue, stage in [
+                    (1613, "publish"),
+                    (1598, "prepare"),
+                    (1412, "publish"),
+                ]
+            ]
+        }
+        receipt = {
+            "applied": True,
+            "status": "completed",
+            "decision": "no_change",
+            "plan": {"issue_number": 1412},
+        }
+        data = (runs, [], jobs, {}, [failed, recovered], {20: [], 21: [receipt]})
+        md, email = render(api, *previous_week(date(2026, 12, 28)), data)
+        for text in (md, email):
+            self.assertIn("Delivery checks", text)
+            self.assertIn("still says working", text)
+            self.assertIn("/issues/1613", text)
+            self.assertIn("/issues/1598", text)
+            self.assertIn("/actions/runs/20/attempts/1", text)
+            self.assertEqual(text.count("Documentation publication failed"), 1)
+        warnings = delivery_checks(runs, jobs, data[-1])
+        self.assertEqual(
+            {issue for group in warnings.values() for issue, _ in group},
+            {888, 1598, 1613},
+        )
+
+    def test_fresh_publication_replaces_the_refresh_signal(self):
+        api = GitHub("org/repo")
+        artifacts = {"docs-publish-123-1-42": 7, "docs-publish-123-1-42-refresh": 8}
+        with patch.object(api, "artifacts", return_value=artifacts), patch.object(
+            api,
+            "artifact_json",
+            side_effect=[{"status": "refresh"}, {"status": "completed"}],
+        ):
+            self.assertEqual(
+                api.documentation_publications({"id": 123}),
+                [{"status": "completed", "publication_attempt": 1}],
+            )
 
 
 class WeeklyReportTest(unittest.TestCase):

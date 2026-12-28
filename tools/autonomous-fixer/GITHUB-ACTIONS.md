@@ -42,7 +42,7 @@ When an edit to the issue title or description starts a new requirements version
 If the serialized comments exceed the 16 KiB task state budget, move the longer requirements into the issue description, shorten the comments, and start again.
 
 If you edit the issue while a worker is queued, the controller waits for that run to finish and queues the updated issue.
-If the old run finished but the issue still shows `queued`, post `/agent retry`. The controller checks the recorded run and attempt before starting another worker.
+If the controller recorded the edit and the old run finished but the issue still shows `queued`, post `/agent retry`. The controller checks the recorded run and attempt before starting another worker.
 If a completed run still needs processing, an allowed operator can run **QIP agent control** on the default branch.
 Choose `reconcile-run` and enter the issue number, worker run ID, and attempt number from the worker link.
 This operation processes the recorded completion. It can queue work for an edited issue or recover a candidate for manual publication.
@@ -197,11 +197,20 @@ The triage table separates automatic runs on issue creation from manual runs. Ea
 A read without a classification attempt counts as skipped, including comparisons with a stale snapshot.
 It distinguishes available documentation publication receipts from dry runs. Missing receipts leave the outcome unknown.
 The email compares merged PRs, active runs, and pass rates with the preceding UTC week. Active runs exclude skipped events.
+**Delivery checks** links completed workers whose issue still says `queued` or `working` for that run and attempt.
+The report script fetches issue comments for runs started in the report week. The controller reads the supplied comments
+and matches the active execution to the exact completed attempt, including earlier attempts of a rerun.
+It suggests `/agent retry` when an issue edit left that execution on an older requirements version.
+For other unprocessed completions, use `reconcile-run` with the linked run and attempt.
+The report lists queue failures and stopped reassessments, including requests for human input.
+A later publication receipt for that issue clears the warning. Receipts cover runs started in the report week,
+even if an attempt finished later.
+It compares job completion times, including reruns. Check the current project status before acting on these entries.
 **Needs attention** lists up to ten open fixer PRs at report time, including drafts from earlier weeks.
 A count for one issue or PR links directly to it. Group counts open the Actions summary, which lists the exact links.
 The triage chart counts classification steps that started, including failures before an HTTP request.
 For older triage jobs, the report reads the issue number from the runner log when available.
-A failed manual documentation run counts as recovered only if a later successful run in the same week
+A failed manual documentation run counts as recovered only if a successful run in the same report later
 published a no-change decision or a PR for that issue. A successful rerun of the same workflow also counts
 when its publication follows the failed attempt. Each run contributes its latest conclusion to the pass rate.
 Earlier failed attempts have separate links and do not increase the run count.

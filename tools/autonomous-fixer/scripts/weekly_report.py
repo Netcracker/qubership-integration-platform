@@ -4,6 +4,7 @@ import re
 import subprocess
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -211,13 +212,28 @@ class GitHub:
             if name.startswith(prefix)
         }
 
+    def worker_comments(self, issue):
+        try:
+            return [
+                {key: comment.get(key) for key in ("id", "user", "body")}
+                for _, page in self.pages(f"issues/{issue}/comments", None)
+                for comment in page
+            ]
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError):
+            return None
+
     def documentation_publications(self, run):
         prefix = f"docs-publish-{run['id']}-"
         return [
             dict(item, publication_attempt=int(match[1]))
             for name, artifact in self.artifacts(run).items()
-            if (match := re.fullmatch(re.escape(prefix) + r"([1-9]\d*)(?:-\d+)?", name))
+            if (
+                match := re.fullmatch(
+                    re.escape(prefix) + r"([1-9]\d*)(?:-\d+(?:-refresh)?)?", name
+                )
+            )
             and (item := self.artifact_json(artifact, "publish.log"))
+            and item.get("status") != "refresh"
         ]
 
 
@@ -276,25 +292,29 @@ def prior_failures(runs, jobs):
     failures = []
     for group in runs.values():
         for run in group:
-            attempts = {
-                job["run_attempt"]
-                for job in jobs.get(run["id"], [])
-                if job.get("conclusion") in RUN_FAILURES
-                and job["run_attempt"] < run.get("run_attempt", 1)
-            }
-            for attempt in sorted(attempts):
+            attempts = {}
+            for job in jobs.get(run["id"], []):
+                if job.get("conclusion") not in RUN_FAILURES:
+                    continue
+                attempt = job["run_attempt"]
+                if attempt < run.get("run_attempt", 1):
+                    attempts[attempt] = max(
+                        attempts.get(attempt, ""), job.get("completed_at") or ""
+                    )
+            for attempt, finished in sorted(attempts.items()):
                 failures.append(
                     dict(
                         run,
                         html_url=attempt_url(run, attempt),
                         run_number=f"{run['run_number']}.{attempt}",
                         failed_attempt=attempt,
+                        updated_at=finished or run.get("updated_at", ""),
                     )
                 )
     return failures
 
 
-def recovered_docs(manual, publishing, receipts, earlier=()):
+def recovered_docs(manual, publishing, receipts, earlier=(), jobs=None):
     # A successful preview or preparation cannot settle a failed publication.
     results = defaultdict(list)
     for run in manual + publishing:
@@ -329,7 +349,9 @@ def recovered_docs(manual, publishing, receipts, earlier=()):
             if later["id"] == run["id"]:
                 if attempt <= run.get("failed_attempt", 0):
                     continue
-            elif run["updated_at"] > later["created_at"]:
+            elif run["updated_at"] > publication_time(
+                later, jobs or {}, issue, attempt
+            ):
                 continue
             recovered.setdefault(issue, ([], later, pr))[0].append(run)
             break
@@ -376,6 +398,167 @@ def triage_activity(runs, jobs):
     return rows
 
 
+def completed_attempts(run):
+    latest = run.get("run_attempt", 1)
+    return range(1, latest + 1 if run.get("status") == "completed" else latest)
+
+
+def check_worker_delivery(api, workers):
+    completed = [
+        (run, int(match[1]), attempt)
+        for run in workers
+        if (match := WORK_TITLE.fullmatch(run["display_title"]))
+        for attempt in completed_attempts(run)
+    ]
+    if not completed:
+        return
+    issues = sorted({issue for _, issue, _ in completed})
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        comments = dict(zip(issues, pool.map(api.worker_comments, issues)))
+    requests = [
+        {
+            "repository": api.repository,
+            "issue": issue,
+            "runId": run["id"],
+            "runAttempt": attempt,
+            "comments": comments[issue],
+        }
+        for run, issue, attempt in completed
+    ]
+    warnings = json.loads(
+        subprocess.check_output(
+            ["go", "run", "./cmd/agent", "report-workers"],
+            cwd=Path(__file__).resolve().parents[1],
+            input=json.dumps(requests).encode(),
+        )
+    )
+    for (run, issue, attempt), warning in zip(completed, warnings, strict=True):
+        if comments[issue] is None:
+            warning = "Could not read the worker's issue comments."
+        if warning:
+            run["delivery_warning"] = warning
+            run["delivery_attempt"] = attempt
+
+
+@dataclass(frozen=True)
+class DocumentationEvent:
+    completed_at: str
+    run_id: int
+    attempt: int
+    url: str
+    stage: str
+
+    def follows(self, other):
+        if self.run_id == other.run_id:
+            if self.attempt == other.attempt:
+                return self.stage != "reassessment"
+            return self.attempt > other.attempt
+        return (self.completed_at, self.run_id) > (other.completed_at, other.run_id)
+
+
+DOCUMENTATION_JOB = re.compile(
+    r"(?:^| / )(?P<refresh>Recheck / )?Process documentation issue #(?P<issue>[1-9]\d*) / "
+    r"(?P<stage>prepare|publish|record_stop|Work on documentation issue #(?P=issue))$"
+)
+
+
+def publishes_issue(job, issue):
+    name = job.get("name", "")
+    match = DOCUMENTATION_JOB.search(name)
+    return name == "publish" or (
+        match and match["stage"] == "publish" and int(match["issue"]) == issue
+    )
+
+
+def publication_time(run, jobs, issue, attempt):
+    return max(
+        (
+            job["completed_at"]
+            for job in jobs.get(run["id"], [])
+            if job.get("run_attempt") == attempt
+            and job.get("completed_at")
+            and publishes_issue(job, issue)
+            and job.get("conclusion") == "success"
+        ),
+        default=run.get("created_at", ""),
+    )
+
+
+def delivery_checks(runs, jobs, receipts):
+    checks = defaultdict(list)
+    for run in runs["agent-work.yaml"]:
+        if warning := run.get("delivery_warning"):
+            issue = int(WORK_TITLE.fullmatch(run["display_title"])[1])
+            attempt = run.get("delivery_attempt", run["run_attempt"])
+            checks[warning].append((issue, attempt_url(run, attempt)))
+
+    queue = runs["agent-docs-schedule.yaml"] + runs["agent-control.yaml"]
+    latest = {}
+
+    def record(issue, event):
+        if issue not in latest or event.follows(latest[issue]):
+            latest[issue] = event
+
+    for run in queue + runs["agent-docs.yaml"]:
+        for job in jobs.get(run["id"], []):
+            match = DOCUMENTATION_JOB.search(job.get("name", ""))
+            if not match:
+                continue
+            if match["stage"] == "record_stop":
+                if not match["refresh"] or not any(
+                    did_run(named_step(job, step))
+                    for step in (
+                        "Record a stopped documentation refresh",
+                        "Update the documentation claim",
+                    )
+                ):
+                    continue
+                stage = "reassessment"
+            elif job["conclusion"] in RUN_FAILURES:
+                stage = {"prepare": "preparation", "publish": "publication"}.get(
+                    match["stage"], "work"
+                )
+            else:
+                continue
+            attempt = job["run_attempt"]
+            record(
+                int(match["issue"]),
+                DocumentationEvent(
+                    job.get("completed_at") or run.get("created_at", ""),
+                    run["id"],
+                    attempt,
+                    attempt_url(run, attempt),
+                    stage,
+                ),
+            )
+        for item in receipts.get(run["id"], []):
+            issue = (item.get("plan") or {}).get("issue_number")
+            if (
+                not issue
+                or not item.get("applied")
+                or item.get("status") not in ("completed", "awaiting-merge")
+            ):
+                continue
+            attempt = item.get("publication_attempt", run.get("run_attempt", 1))
+            record(
+                issue,
+                DocumentationEvent(
+                    publication_time(run, jobs, issue, attempt),
+                    run["id"],
+                    attempt,
+                    attempt_url(run, attempt),
+                    "",
+                ),
+            )
+
+    for issue, event in sorted(latest.items()):
+        if event.stage:
+            checks[
+                f"Documentation {event.stage} failed or stopped. Check the project status."
+            ].append((issue, event.url))
+    return checks
+
+
 def collect(api, start, end):
     with ThreadPoolExecutor(max_workers=8) as pool:
         runs = workflow_runs(api, start, end, pool)
@@ -412,6 +595,7 @@ def collect(api, start, end):
                 pool.map(api.engineering_metrics, workers),
             )
         )
+        check_worker_delivery(api, workers)
         queue_runs = runs["agent-docs-schedule.yaml"] + runs["agent-control.yaml"]
         publishing = [
             run
@@ -570,7 +754,11 @@ def render(api, start, end, collected, summary_url=None, *, previous=None, pendi
         )
     manual_ids = {r["id"] for r in manual}
     recovered = recovered_docs(
-        manual, publishing, receipts, [r for r in earlier if r["id"] in manual_ids]
+        manual,
+        publishing,
+        receipts,
+        [r for r in earlier if r["id"] in manual_ids],
+        jobs=jobs,
     )
     if recovered:
         lines.extend(["", "### Manual documentation runs with a later publication", ""])
@@ -682,7 +870,9 @@ def render(api, start, end, collected, summary_url=None, *, previous=None, pendi
             "- OpenRouter usage receipts are unavailable for the hosted work attempts in this report."
         )
     links = ReportLinks(api.url, summary_url)
+    checks = delivery_checks(runs, jobs, receipts)
     email = render_email(
+        checks=checks,
         links=links,
         start=start,
         end=end,
@@ -701,6 +891,22 @@ def render(api, start, end, collected, summary_url=None, *, previous=None, pendi
             earlier,
         ),
     )
+    if checks:
+        lines.extend(
+            [
+                "",
+                "## Delivery checks",
+                "",
+                "Worker phases are live. Documentation receipts cover runs started in the report week.",
+                "",
+            ]
+        )
+        for message, entries in checks.items():
+            targets = ", ".join(
+                f"[#{issue}]({api.url}/issues/{issue}) ([run]({url}))"
+                for issue, url in entries
+            )
+            lines.append(f"- {message} {targets}")
     if links.groups:
         lines[4:4] = ["## Report links", "", *links.markdown(), ""]
     return "\n".join(lines) + "\n", email

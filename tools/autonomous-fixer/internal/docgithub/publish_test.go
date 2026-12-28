@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
 )
 
@@ -422,6 +423,30 @@ func TestPublishUpdatesScheduledClaim(t *testing.T) {
 	}
 }
 
+func TestPublishRefreshPreservesUsage(t *testing.T) {
+	plan, run, source := publicationFixture(t, true)
+	plan.RequestID, plan.ID = "42:2", ""
+	plan.ID = Digest(plan)
+	c, api := apiFixture(t, plan)
+	api.comments = []issueComment{{ID: 5, User: fixer.GitHubUser{ID: 99}, Body: scheduleReceipt(scheduleBasis(plan), ScheduledAttempt{42, 2}) + "\nChecking documentation."}}
+	prior := agentsignature.DocumentationUsage{Signature: agentsignature.Signature{Model: "jev", Output: new(int64(19))}}
+	opts := PublishOptions{Actor: "alice", Apply: true, SourcePath: source, PreviousUsage: &prior, Attempt: ScheduledAttempt{42, 3}}
+	for range 2 {
+		result, err := Publish(t.Context(), c, plan, run, opts)
+		if err != nil || result.CommentID != 5 || api.commentCreates != 0 || api.prCreates != 1 {
+			t.Fatalf("refresh publication = %+v, %v, created %d comments, %d PRs", result, err, api.commentCreates, api.prCreates)
+		}
+		for _, body := range []string{api.comments[0].Body, api.pr.Body} {
+			if strings.Count(body, "jev out=19") != 1 || strings.Count(body, "<sub>🤖") != 1 || !strings.Contains(body, "out=79</sub>") {
+				t.Errorf("expected 19 earlier and 60 current output tokens in one footer, got %s", result.RunSignature)
+			}
+		}
+		if !strings.Contains(api.comments[0].Body, "/attempts/3)") {
+			t.Error("progress comment does not link to the publication attempt")
+		}
+	}
+}
+
 func TestPublishOpenIssueClosesAfterComment(t *testing.T) {
 	plan, run, _ := publicationFixture(t, false)
 	plan.IssueState = "open"
@@ -624,7 +649,7 @@ func TestPublishStopsWhenMainAdvancesAfterWritingIntent(t *testing.T) {
 			options := PublishOptions{Actor: "alice", Apply: true}
 			for i := 0; i < 2; i++ {
 				result, err := Publish(t.Context(), c, plan, run, options)
-				if !errors.Is(err, errStaleBase) || result.Status != "superseded" || result.CommentID != 5 {
+				if !errors.Is(err, errStaleBase) || errors.Is(err, ErrRefreshBeforeWrite) || result.Status != "superseded" || result.CommentID != 5 {
 					t.Fatalf("publication %d: state=%+v, err=%v", i, result, err)
 				}
 			}
@@ -1246,5 +1271,23 @@ func TestDocumentationReferencesIgnoreFencedExamples(t *testing.T) {
 		if err := validateDocumentationPRBody(body+"\nRelated #2", plan); err == nil {
 			t.Fatal("accepted a conflicting issue after the example")
 		}
+	}
+}
+
+func TestRefreshOnlyBeforeScheduledPublication(t *testing.T) {
+	plan, run, source := publicationFixture(t, false)
+	plan.RequestID, plan.ID = "42:2", ""
+	plan.ID = Digest(plan)
+	c, api := apiFixture(t, plan)
+	api.head = strings.Repeat("e", 40)
+	attempt := ScheduledAttempt{42, 2}
+	opts := PublishOptions{Actor: "alice", Apply: true, SourcePath: source, Attempt: attempt}
+	if _, err := Publish(t.Context(), c, plan, run, opts); !errors.Is(err, errStaleBase) || errors.Is(err, ErrRefreshBeforeWrite) {
+		t.Fatalf("unclaimed plan: %v", err)
+	}
+	claim := issueComment{ID: 5, User: fixer.GitHubUser{ID: 99}, Body: scheduleReceipt(scheduleBasis(plan), attempt) + "\nChecking documentation."}
+	api.comments = []issueComment{claim}
+	if _, err := Publish(t.Context(), c, plan, run, opts); !errors.Is(err, ErrRefreshBeforeWrite) || api.closeCalls+api.doneCalls+api.commentCreates != 0 || api.comments[0].Body != claim.Body {
+		t.Fatalf("stale publication = %v, claim = %s", err, api.comments[0].Body)
 	}
 }

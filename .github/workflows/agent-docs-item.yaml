@@ -1,0 +1,76 @@
+name: QIP documentation queue item
+
+on:
+  workflow_call:
+    inputs:
+      issue:
+        type: string
+        required: true
+      scheduled_basis:
+        type: string
+        required: true
+      binary_id:
+        type: string
+        required: true
+    outputs:
+      related:
+        description: Related issues and pull requests for a skipped command
+        value: ${{ jobs.refresh.outputs.related || jobs.assess.outputs.related }}
+      skip_reason:
+        description: Reason the requested issue was skipped
+        value: ${{ jobs.refresh.outputs.skip_reason || jobs.assess.outputs.skip_reason }}
+    secrets:
+      AGENT_DOCS_APP_PRIVATE_KEY:
+        required: false
+      AGENT_DOCS_READ_TOKEN:
+        required: false
+      AGENT_DOCS_GITHUB_TOKEN:
+        required: false
+      GH_ACCESS_TOKEN:
+        required: false
+      OPENROUTER_API_KEY:
+        required: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  assess:
+    name: "Process documentation issue #${{ inputs.issue }}"
+    uses: ./.github/workflows/agent-docs.yaml
+    with:
+      issue: ${{ inputs.issue }}
+      operation: run
+      apply: true
+      scheduled_basis: ${{ inputs.scheduled_basis }}
+      binary_id: ${{ inputs.binary_id }}
+      allow_refresh: true
+    secrets:
+      AGENT_DOCS_APP_PRIVATE_KEY: ${{ secrets.AGENT_DOCS_APP_PRIVATE_KEY }}
+      AGENT_DOCS_READ_TOKEN: ${{ secrets.AGENT_DOCS_READ_TOKEN }}
+      AGENT_DOCS_GITHUB_TOKEN: ${{ secrets.AGENT_DOCS_GITHUB_TOKEN }}
+      GH_ACCESS_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+
+  refresh:
+    name: "Recheck / Process documentation issue #${{ inputs.issue }}"
+    needs: assess
+    if: ${{ !cancelled() && needs.assess.result == 'success' && needs.assess.outputs.refresh == 'true' }}
+    uses: ./.github/workflows/agent-docs.yaml
+    with:
+      issue: ${{ inputs.issue }}
+      operation: run
+      apply: true
+      scheduled_basis: ${{ inputs.scheduled_basis }}
+      binary_id: ${{ inputs.binary_id }}
+      refresh_from_state: ${{ needs.assess.outputs.issue_state }}
+      claim_artifact: ${{ needs.assess.outputs.claim_artifact }}
+      claim_attempt: ${{ needs.assess.outputs.claim_attempt }}
+      previous_usage: ${{ needs.assess.outputs.usage }}
+    secrets:
+      AGENT_DOCS_APP_PRIVATE_KEY: ${{ secrets.AGENT_DOCS_APP_PRIVATE_KEY }}
+      AGENT_DOCS_READ_TOKEN: ${{ secrets.AGENT_DOCS_READ_TOKEN }}
+      AGENT_DOCS_GITHUB_TOKEN: ${{ secrets.AGENT_DOCS_GITHUB_TOKEN }}
+      GH_ACCESS_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}

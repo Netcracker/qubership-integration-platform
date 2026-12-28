@@ -94,7 +94,23 @@ func syncProjectStatus(ctx context.Context, operation string, result fixer.Actio
 }
 func run(ctx context.Context, args []string) error {
 	if len(args) != 1 {
-		return fmt.Errorf("usage: agent demo|authorize|route|control|admit|work|seal|route-publish|publish|confirm-publish")
+		return fmt.Errorf("usage: agent demo|report-workers|authorize|route|control|admit|work|seal|route-publish|publish|confirm-publish")
+	}
+	if args[0] == "report-workers" {
+		var workers []struct {
+			fixer.RunIdentity
+			Repository string          `json:"repository"`
+			Issue      int64           `json:"issue"`
+			Comments   []fixer.Comment `json:"comments"`
+		}
+		if err := json.NewDecoder(os.Stdin).Decode(&workers); err != nil {
+			return err
+		}
+		warnings := make([]string, len(workers))
+		for i, w := range workers {
+			warnings[i] = fixer.WorkerDeliveryWarning(w.Repository, w.Issue, w.RunIdentity, w.Comments, os.Getenv("AGENT_ORG_BOT_LOGIN"))
+		}
+		return json.NewEncoder(os.Stdout).Encode(warnings)
 	}
 	if args[0] == "demo" {
 		report, err := fixer.RunDemo(ctx)

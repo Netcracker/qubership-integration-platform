@@ -47,7 +47,7 @@ func TestScheduleStopKeepsTheClaimAndDedupe(t *testing.T) {
 				t.Fatalf("unexpected stop notice: %+v", a.comments)
 			}
 
-			const previous = "/actions/runs/500/attempts/1"
+			const previous = "/actions/runs/500"
 			a.attempts[previous] = fixer.WorkflowRun{ID: 500, RunAttempt: 1, HeadRepository: fixer.Repository{FullName: plan.Repository},
 				HeadBranch: "main", Path: scheduleWorkflow, Event: "schedule", Status: "completed"}
 			a.jobs[previous] = []any{map[string]any{
@@ -168,5 +168,30 @@ func TestStoppedPublicationRequiresFreshAssessmentAfterBaseChanges(t *testing.T)
 	updated, err := RecordScheduleStop(t.Context(), c, plan, stop)
 	if err != nil || !updated || !strings.Contains(a.comments[0].Body, "Start a fresh assessment") || strings.Contains(a.comments[0].Body, "Re-run failed jobs") {
 		t.Fatal(updated, err, a.comments)
+	}
+}
+
+func TestRefreshHoldEndsTheOriginalProgressComment(t *testing.T) {
+	for _, tc := range []struct{ reason, want string }{
+		{"issue-reopened", "reopened after the first assessment"},
+		{"basis-changed", "changed after discovery"},
+		{"outside-doc-review", "outside **In doc review**"},
+		{"intake-unavailable", "could not verify eligibility"},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			c, a, plan := scheduleFixture(t)
+			plan.RequestID, plan.ID = "500:1", ""
+			plan.ID = Digest(plan)
+			basis := scheduleBasis(plan)
+			if claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, basis, "alice", ScheduledAttempt{500, 1}); !claimed || hold != nil || err != nil {
+				t.Fatalf("claim = %v, %v, %v", claimed, hold, err)
+			}
+			id := a.comments[0].ID
+			stop := ScheduleStop{Actor: "alice", Current: ScheduledAttempt{500, 2}, Basis: basis, Reason: "refresh-" + tc.reason}
+			updated, err := RecordScheduleStop(t.Context(), c, plan, stop)
+			if err != nil || !updated || a.commentCreates != 1 || a.comments[0].ID != id || !strings.Contains(a.comments[0].Body, tc.want) || !strings.Contains(a.comments[0].Body, "attempts/2") || strings.Contains(a.comments[0].Body, "review started") || a.closeCalls+a.doneCalls != 0 {
+				t.Fatalf("updated = %v, err = %v, comments = %+v", updated, err, a.comments)
+			}
+		})
 	}
 }

@@ -37,13 +37,39 @@ on:
       scheduled_basis:
         type: string
         required: true
+      allow_refresh:
+        type: boolean
+        default: false
+      refresh_from_state:
+        type: string
+      claim_artifact:
+        type: string
+      claim_attempt:
+        type: string
+      previous_usage:
+        type: string
     outputs:
+      issue_state:
+        description: Issue state at the start of the assessment
+        value: ${{ jobs.prepare.outputs.issue_state }}
+      claim_artifact:
+        description: Prepared input for the original progress comment
+        value: ${{ jobs.prepare.outputs.claimed == 'true' && jobs.prepare.outputs.artifact_id || '' }}
+      claim_attempt:
+        description: Attempt that reserved this issue
+        value: ${{ jobs.prepare.outputs.claimed == 'true' && jobs.prepare.outputs.claim_attempt || '' }}
+      usage:
+        description: Model usage before reassessment
+        value: ${{ jobs.work.outputs.signature }}
+      refresh:
+        description: The default branch advanced before publication
+        value: ${{ jobs.prepare.outputs.refresh || jobs.work.outputs.refresh || jobs.publish.outputs.refresh }}
       related:
         description: Related issues and pull requests for a skipped command
         value: ${{ jobs.prepare.outputs.related }}
       skip_reason:
         description: Reason the requested issue was skipped
-        value: ${{ jobs.prepare.outputs.skip_reason }}
+        value: ${{ jobs.record_stop.outputs.updated != 'true' && jobs.prepare.outputs.skip_reason || '' }}
     secrets:
       AGENT_DOCS_APP_PRIVATE_KEY:
         required: false
@@ -57,6 +83,9 @@ on:
         required: false
 
 permissions: {}
+
+env:
+  DOCS_ARTIFACT_SUFFIX: ${{ github.run_id }}-${{ github.run_attempt }}${{ inputs.scheduled_basis != '' && format('-{0}', inputs.issue) || '' }}${{ inputs.refresh_from_state != '' && '-refresh' || '' }}
 
 concurrency:
   group: qip-docs-issue-${{ inputs.issue }}
@@ -93,6 +122,9 @@ jobs:
       resolution: ${{ steps.prepare.outputs.resolution }}
       related: ${{ steps.claim.outputs.related || steps.prepare.outputs.related }}
       claimed: ${{ steps.claim.outputs.claimed }}
+      issue_state: ${{ steps.prepare.outputs.issue_state }}
+      claim_attempt: ${{ steps.prepare.outputs.claim_attempt }}
+      refresh: ${{ steps.claim.outputs.refresh }}
       skip_reason: >-
         ${{ steps.claim.outputs.skip_reason || steps.prepare.outputs.skip_reason ||
             ((steps.prepare.outcome == 'failure' || steps.claim.outcome == 'failure') && 'intake-unavailable') || '' }}
@@ -158,6 +190,8 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           ACTOR: ${{ github.actor }}
           BASIS: ${{ inputs.scheduled_basis }}
+          REFRESH_FROM_STATE: ${{ inputs.refresh_from_state }}
+          CLAIM_ATTEMPT: ${{ inputs.claim_attempt || github.run_attempt }}
         run: |
           set -o pipefail
           if [[ "$AGENT_USE_ORG_BOT" == true && -z "$AGENT_ORG_BOT_LOGIN" ]]; then
@@ -169,11 +203,19 @@ jobs:
           test -n "$GITHUB_TOKEN" || { echo 'A GitHub read token is required'; exit 1; }
           "$RUNNER_TEMP/docs-agent" prepare --repository "$REPOSITORY" --issue "$ISSUE" --project "$PROJECT_NUMBER" --basis "$BASIS" \
             --source "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/prepared" --actor "$ACTOR" \
-            --request-id "$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT" 2>&1 | tee "$RUNNER_TEMP/prepare.log"
+            --request-id "$GITHUB_RUN_ID:$CLAIM_ATTEMPT" 2>&1 | tee "$RUNNER_TEMP/prepare.log"
+          echo "claim_attempt=$CLAIM_ATTEMPT" >> "$GITHUB_OUTPUT"
           if [[ ! -f "$RUNNER_TEMP/prepared/plan.json" ]]; then
             jq -er '"skip_reason=\(.skip_reason | strings | select(length > 0))"' "$RUNNER_TEMP/prepare.log" >> "$GITHUB_OUTPUT"
             jq -r '"related=" + (.related | tojson)' "$RUNNER_TEMP/prepare.log" >> "$GITHUB_OUTPUT"
             jq -r '.message' "$RUNNER_TEMP/prepare.log" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          state=$(jq -er '.issue_state | select(. == "open" or . == "closed")' "$RUNNER_TEMP/prepared/plan.json")
+          echo "issue_state=$state" >> "$GITHUB_OUTPUT"
+          if [[ "$REFRESH_FROM_STATE" == closed && "$state" == open ]]; then
+            echo "skip_reason=issue-reopened" >> "$GITHUB_OUTPUT"
+            echo "The issue reopened after the first assessment. Check the issue before retrying." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           jq -r '"resolution=\(.resolution == true)"' "$RUNNER_TEMP/prepare.log" >> "$GITHUB_OUTPUT"
@@ -193,7 +235,7 @@ jobs:
         if: steps.prepare.outputs.base_sha != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: docs-prepared-${{ github.run_id }}-${{ github.run_attempt }}${{ inputs.scheduled_basis != '' && format('-{0}', inputs.issue) || '' }}
+          name: docs-prepared-${{ env.DOCS_ARTIFACT_SUFFIX }}
           path: ${{ runner.temp }}/prepared/
           if-no-files-found: error
       - name: Create a GitHub App claim token
@@ -221,17 +263,19 @@ jobs:
                 (vars.AGENT_USE_ORG_BOT != 'true' && (steps.claim-token.outputs.token || secrets.AGENT_DOCS_GITHUB_TOKEN)) || '' }}
           AGENT_PROJECT_TOKEN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && secrets.AGENT_DOCS_GITHUB_TOKEN || '' }}
           ACTIONS_READ_TOKEN: ${{ github.token }}
+          DOCS_ALLOW_REFRESH: ${{ inputs.allow_refresh }}
           BASIS: ${{ inputs.scheduled_basis }}
           ACTOR: ${{ github.actor }}
         run: |
           report=$("$RUNNER_TEMP/docs-agent" claim --prepared "$RUNNER_TEMP/prepared" --basis "$BASIS" --actor "$ACTOR" --apply)
           jq -r '"claimed=\(.claimed)", "skip_reason=\(.related.reason // "")", "related=\(.related | tojson)"' <<< "$report" >> "$GITHUB_OUTPUT"
+          if [[ $(jq -r '.status' <<< "$report") == refresh ]]; then echo "refresh=true" >> "$GITHUB_OUTPUT"; fi
           jq . <<< "$report"
       - name: Save the preparation log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: docs-prepare-log-${{ github.run_id }}-${{ github.run_attempt }}${{ inputs.scheduled_basis != '' && format('-{0}', inputs.issue) || '' }}
+          name: docs-prepare-log-${{ env.DOCS_ARTIFACT_SUFFIX }}
           path: ${{ runner.temp }}/prepare.log
           if-no-files-found: ignore
 
@@ -253,6 +297,7 @@ jobs:
     outputs:
       artifact_id: ${{ steps.result.outputs.artifact-id }}
       publishable: ${{ steps.work.outputs.publishable }}
+      refresh: ${{ steps.base.outputs.refresh }}
       stop_reason: ${{ steps.diagnostics.outputs.stop_reason }}
       signature: ${{ steps.diagnostics.outputs.signature }}
     steps:
@@ -277,11 +322,26 @@ jobs:
           path: source
           fetch-depth: 0
           persist-credentials: false
+      - name: Check the queued documentation revision
+        id: base
+        if: inputs.apply && inputs.scheduled_basis != ''
+        env:
+          BASE: ${{ needs.prepare.outputs.base_sha }}
+          ALLOW_REFRESH: ${{ inputs.allow_refresh }}
+        run: |
+          head=$(git -C source rev-parse --verify refs/remotes/origin/main)
+          if [[ "$head" != "$BASE" ]]; then
+            echo "The default branch changed while this issue waited for documentation work." >> "$GITHUB_STEP_SUMMARY"
+            [[ "$ALLOW_REFRESH" == true ]] || exit 1
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        if: steps.base.outputs.refresh != 'true'
         with:
           node-version: '22.x'
           package-manager-cache: false
       - name: Prepare the help index and Markdown linter
+        if: steps.base.outputs.refresh != 'true'
         working-directory: source
         run: |
           deps="$RUNNER_TEMP/docs-index"
@@ -294,6 +354,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/docs-lint" --ignore-scripts --no-audit --no-fund --no-save markdownlint-cli@0.50.1
           "$RUNNER_TEMP/docs-lint/node_modules/.bin/markdownlint" --version
       - name: Install OpenCode
+        if: steps.base.outputs.refresh != 'true'
         run: |
           opencode_archive="$RUNNER_TEMP/opencode-linux-x64.tar.gz"
           curl --fail --location --silent --show-error --output "$opencode_archive" \
@@ -302,6 +363,7 @@ jobs:
           tar -xzf "$opencode_archive" -C "$RUNNER_TEMP" opencode
           "$RUNNER_TEMP/opencode" --version
       - name: Run documentation work
+        if: steps.base.outputs.refresh != 'true'
         id: work
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -325,13 +387,13 @@ jobs:
         if: steps.work.outputs.publishable == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: docs-result-${{ github.run_id }}-${{ github.run_attempt }}${{ inputs.scheduled_basis != '' && format('-{0}', inputs.issue) || '' }}
+          name: docs-result-${{ env.DOCS_ARTIFACT_SUFFIX }}
           path: ${{ runner.temp }}/docs-handoff/
           if-no-files-found: error
           include-hidden-files: true
       - name: Summarize work diagnostics
         id: diagnostics
-        if: always()
+        if: always() && steps.base.outputs.refresh != 'true'
         env:
           WORK_OUTCOME: ${{ steps.work.outcome }}
           CHECK_IDS: ${{ needs.prepare.outputs.check_ids }}
@@ -364,7 +426,7 @@ jobs:
         if: always() && steps.diagnostics.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: docs-work-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}${{ inputs.scheduled_basis != '' && format('-{0}', inputs.issue) || '' }}
+          name: docs-work-diagnostics-${{ env.DOCS_ARTIFACT_SUFFIX }}
           path: ${{ steps.diagnostics.outputs.path }}
           if-no-files-found: error
 
@@ -386,6 +448,7 @@ jobs:
       queue: max
     outputs:
       failure: ${{ steps.publish.outputs.publication_failure }}
+      refresh: ${{ steps.publish.outputs.refresh }}
       attempt: ${{ steps.publish.outputs.attempt }}
     steps:
       - name: Download the documentation agent
@@ -443,6 +506,8 @@ jobs:
       - name: Publish the documentation result
         id: publish
         env:
+          DOCS_ALLOW_REFRESH: ${{ inputs.allow_refresh }}
+          DOCS_PREVIOUS_USAGE: ${{ inputs.previous_usage }}
           AGENT_USE_ORG_BOT: ${{ vars.AGENT_USE_ORG_BOT == 'true' }}
           GITHUB_TOKEN: >-
             ${{ (vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN) ||
@@ -460,13 +525,14 @@ jobs:
           if [[ "$APPLY" == true ]]; then args+=(--apply); fi
           "$RUNNER_TEMP/docs-agent" publish --prepared "$RUNNER_TEMP/prepared" --run "$RUNNER_TEMP/docs-handoff/work" \
             --source "$RUNNER_TEMP/docs-candidate" --actor "$ACTOR" "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/publish.log"
+          if jq -e '.status == "refresh"' "$RUNNER_TEMP/publish.log" > /dev/null; then echo "refresh=true" >> "$GITHUB_OUTPUT"; fi
           jq -r 'select(.status == "held") | .message' "$RUNNER_TEMP/publish.log" >> "$GITHUB_STEP_SUMMARY"
           if jq -e '.retry_publication == true' "$RUNNER_TEMP/publish.log" > /dev/null; then exit 1; fi
       - name: Save publication evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: docs-publish-${{ github.run_id }}-${{ github.run_attempt }}${{ inputs.scheduled_basis != '' && format('-{0}', inputs.issue) || '' }}
+          name: docs-publish-${{ env.DOCS_ARTIFACT_SUFFIX }}
           path: |
             ${{ runner.temp }}/publish.log
             ${{ runner.temp }}/docs-handoff/work/publication-journal.jsonl
@@ -546,7 +612,10 @@ jobs:
     needs: [prepare, work, publish]
     if: >-
       ${{ always() && inputs.operation == 'run' && inputs.apply && inputs.scheduled_basis != '' &&
-          needs.prepare.outputs.claimed == 'true' && needs.publish.result != 'success' }}
+          (needs.prepare.outputs.claimed == 'true' || inputs.claim_artifact != '') &&
+          needs.publish.result != 'success' && needs.work.outputs.refresh != 'true' }}
+    outputs:
+      updated: ${{ steps.stop.outputs.updated }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -558,7 +627,7 @@ jobs:
       - name: Download the documentation agent
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          artifact-ids: ${{ needs.prepare.outputs.binary_id || 'missing' }}
+          artifact-ids: ${{ inputs.binary_id || 'missing' }}
           github-token: ${{ github.token }}
           run-id: ${{ github.run_id }}
           path: ${{ runner.temp }}/docs-tool
@@ -567,7 +636,9 @@ jobs:
       - name: Download the prepared input
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          artifact-ids: ${{ needs.prepare.outputs.artifact_id || 'missing' }}
+          artifact-ids: >-
+            ${{ needs.prepare.outputs.claimed == 'true' && needs.prepare.outputs.artifact_id ||
+                inputs.claim_artifact || 'missing' }}
           github-token: ${{ github.token }}
           run-id: ${{ github.run_id }}
           path: ${{ runner.temp }}/prepared
@@ -586,8 +657,18 @@ jobs:
           permission-issues: write
           permission-pull-requests: read
           permission-organization-projects: read
-      - name: Update the documentation claim
+      - name: Record a stopped documentation refresh
+        id: stopped_refresh
+        if: inputs.claim_artifact != '' && needs.prepare.outputs.claimed != 'true'
         env:
+          REASON: ${{ needs.prepare.outputs.skip_reason || 'intake-unavailable' }}
+        run: |
+          echo "Documentation reassessment stopped ($REASON)." >> "$GITHUB_STEP_SUMMARY"
+          echo "reason=refresh-$REASON" >> "$GITHUB_OUTPUT"
+      - name: Update the documentation claim
+        id: stop
+        env:
+          DOCS_PREVIOUS_USAGE: ${{ inputs.previous_usage }}
           AGENT_USE_ORG_BOT: ${{ vars.AGENT_USE_ORG_BOT == 'true' }}
           GITHUB_TOKEN: >-
             ${{ (vars.AGENT_USE_ORG_BOT == 'true' && secrets.GH_ACCESS_TOKEN) ||
@@ -600,13 +681,17 @@ jobs:
           RESOLUTION: ${{ needs.prepare.outputs.resolution }}
           PUBLISHABLE: ${{ needs.work.outputs.publishable }}
           WORK_STOP: ${{ needs.work.outputs.stop_reason }}
+          REFRESH_STOP: ${{ steps.stopped_refresh.outputs.reason }}
           PUBLISH_FAILURE: ${{ needs.publish.outputs.failure }}
           PUBLISH_ATTEMPT: ${{ needs.publish.outputs.attempt }}
           SIGNATURE: ${{ needs.work.outputs.signature }}
         run: |
+          set -o pipefail
           args=()
           reason=$WORK_STOP
-          if [[ "$RESOLUTION" == true || ( "$WORK_RESULT" == success && "$PUBLISHABLE" == true ) ]]; then
+          if [[ -n "$REFRESH_STOP" ]]; then
+            reason=$REFRESH_STOP
+          elif [[ "$RESOLUTION" == true || ( "$WORK_RESULT" == success && "$PUBLISHABLE" == true ) ]]; then
             reason=publish-stopped
             if [[ -n "$PUBLISH_FAILURE" ]]; then args+=(--publication-failure "$PUBLISH_FAILURE"); fi
             if [[ -n "$PUBLISH_ATTEMPT" ]]; then args+=(--publication-attempt "$PUBLISH_ATTEMPT"); fi
@@ -615,4 +700,4 @@ jobs:
           fi
           if [[ -n "$SIGNATURE" ]]; then args+=(--signature "$SIGNATURE"); fi
           "$RUNNER_TEMP/docs-agent" record-stop --prepared "$RUNNER_TEMP/prepared" --issue "$ISSUE" \
-            --basis "$BASIS" --actor "$ACTOR" --reason "$reason" "${args[@]}" --apply
+            --basis "$BASIS" --actor "$ACTOR" --reason "$reason" "${args[@]}" --apply | jq -r '"updated=\(.updated)"' >> "$GITHUB_OUTPUT"

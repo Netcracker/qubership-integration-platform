@@ -17,6 +17,7 @@ var (
 	errAmbiguousClosingPRs   = errors.New("multiple pull requests merged closing commit")
 	errImplementationChanged = errors.New("implementing pull requests changed or require review")
 	errStaleBase             = errors.New("default branch changed; refresh documentation assessment")
+	ErrRefreshBeforeWrite    = fmt.Errorf("no documentation result published: %w", errStaleBase)
 	errNoImplementation      = errors.New("no unambiguous merged implementing pull request found")
 	errNotInDocReview        = errors.New("issue is not in In doc review")
 	errOutsideProject        = errors.New("issue is outside the configured documentation project")
