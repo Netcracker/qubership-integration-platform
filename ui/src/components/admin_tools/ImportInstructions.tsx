@@ -9,7 +9,7 @@ import React, {
 import { Button, Flex, Form, Input, Modal, Select, UploadFile } from "antd";
 import Dragger from "antd/es/upload/Dragger";
 import type { TableProps } from "antd";
-import { confirmAndRun } from "../../misc/confirm-utils.ts";
+import { confirmAndRun } from "../../misc/confirm-utils.tsx";
 import { OverridableIcon } from "../../icons/IconProvider.tsx";
 import { treeExpandIcon } from "../table/TreeExpandIcon.tsx";
 import commonStyles from "./CommonStyle.module.css";

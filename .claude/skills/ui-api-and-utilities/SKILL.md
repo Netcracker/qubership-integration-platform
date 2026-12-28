@@ -51,7 +51,7 @@ Check `src/misc/` before writing a helper. The ones worth knowing:
 
 | File | Use for |
 |---|---|
-| `confirm-utils.ts` | `confirmAndRun()` — wrap a destructive action in a confirm dialog |
+| `confirm-utils.tsx` | `confirmAndRun()` — wrap a destructive action in a confirm dialog |
 | `error-utils.ts` | `getErrorMessage()` — the message of a `RestApiError` or an `Error`, or a fallback |
 | `format-utils.ts`, `date-utils.ts` | timestamp, date, and duration formatting; Dayjs and epoch-millisecond conversion |
 | `download-utils.ts` | download a `File`, merge ZIP archives, build a `File` from a response |

@@ -30,7 +30,7 @@ import { SequenceDiagram } from "../components/modal/SequenceDiagram.tsx";
 import { OverridableIcon } from "../icons/IconProvider.tsx";
 import { TablePageLayout } from "../components/TablePageLayout.tsx";
 import { filterOutByIds, toStringIds } from "../misc/selection-utils.ts";
-import { confirmAndRun } from "../misc/confirm-utils.ts";
+import { confirmAndRun } from "../misc/confirm-utils.tsx";
 import { ProtectedDropdown } from "../permissions/ProtectedDropdown.tsx";
 import { Require } from "../permissions/Require.tsx";
 import { useColumnSettingsBasedOnColumnsType } from "../components/table/useColumnSettingsButton.tsx";

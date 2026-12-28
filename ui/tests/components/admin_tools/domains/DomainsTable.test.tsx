@@ -112,7 +112,7 @@ jest.mock("../../../../src/hooks/useNotificationService.tsx", () => ({
   useNotificationService: () => mockNotificationService,
 }));
 
-jest.mock("../../../../src/misc/confirm-utils.ts", () => ({
+jest.mock("../../../../src/misc/confirm-utils.tsx", () => ({
   confirmAndRun: (options: ConfirmOptions) => mockConfirmAndRun(options),
 }));
 

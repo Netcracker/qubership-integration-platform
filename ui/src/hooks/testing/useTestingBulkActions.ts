@@ -1,6 +1,6 @@
 import type React from "react";
 import { useCallback } from "react";
-import { confirmAndRun } from "../../misc/confirm-utils.ts";
+import { confirmAndRun } from "../../misc/confirm-utils.tsx";
 import { useNotificationService } from "../useNotificationService.tsx";
 
 /** One destructive bulk action: what it asks before it runs, and what it runs. */

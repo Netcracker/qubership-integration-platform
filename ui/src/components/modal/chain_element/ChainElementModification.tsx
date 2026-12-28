@@ -95,7 +95,7 @@ import { isVsCode } from "../../../api/rest/vscodeExtensionApi.ts";
 import { ModalWithFullscreenToggle } from "../ModalWithFullscreenToggle.tsx";
 import { useCatalogRefresh } from "../../../hooks/useCatalogRefresh.ts";
 import { getDataFromElement } from "../../../misc/chain-graph-utils.ts";
-import { confirmAndRun } from "../../../misc/confirm-utils.ts";
+import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
 import { traverseElementsDepthFirst } from "../../../misc/tree-utils.ts";
 import { JsonAsStringField } from "./field/JsonAsStringField.tsx";
 import { MCPServiceField } from "./field/select/MCPServiceField.tsx";

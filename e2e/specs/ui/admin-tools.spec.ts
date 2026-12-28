@@ -3,7 +3,7 @@
  * lands in the audit table.
  *
  * The two cases that create a variable have the creation flow as their subject. Each
- * asserts what only the browser decides: the keys that submit or break a line, how the list draws a
+ * asserts what only the browser decides: which keys save an inline edit or break a line, how the list draws a
  * value, and where a secured value stays once it is sent.
  *
  * The secured cases run on the named-secret path, in the committed fixture secret. On this stack
@@ -52,31 +52,46 @@ function rowOf(page: Page, text: string): Locator {
  */
 const HOLD_MS = 25_000;
 
+async function addVariable(page: Page, key: string, value: string): Promise<void> {
+  const dialog = page.getByRole("dialog", { name: "Add Variable" });
+  await waitForDialogReady(dialog);
+  await dialog.getByRole("textbox", { name: "Name" }).fill(key);
+  await dialog.getByRole("textbox", { name: "Value" }).fill(value);
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
+
+async function expandSecret(page: Page): Promise<void> {
+  await page.goto("/admintools/variables/secured");
+  await page.getByRole("textbox", { name: "Search secrets" }).fill(SECRET_FIXTURE_NAME);
+  await rowOf(page, SECRET_FIXTURE_NAME).getByRole("button", { name: "Expand row" }).click();
+}
+
 test.describe("admin tools", () => {
   test("a two-line variable is stored whole and listed by line one", async ({ page, catalog, run }) => {
-    const key = tokenized(run, "ui-common");
+    const key = tokenized(run, callToken("ui-common"));
     const table = new TableView(page);
 
     await page.goto("/admintools/variables/common");
-    await page.getByTestId("common-variables-add").click();
-    const keyField = page.getByPlaceholder("Key");
-    await expect(keyField).toBeFocused();
+    await page.getByRole("button", { name: "Add Variable" }).click();
     try {
-      await keyField.fill(key);
-      // Shift+Enter breaks the line, and Enter alone submits the row.
-      await page.getByPlaceholder("Value").click();
-      await page.keyboard.type("first line");
-      await page.keyboard.press("Shift+Enter");
-      await page.keyboard.type("second line");
-      await page.keyboard.press("Enter");
-      // The editor row closes only after the create succeeds.
-      await expect(keyField).toBeHidden();
+      await addVariable(page, key, "first line\nsecond line");
+      await page.getByRole("textbox", { name: "Search variables" }).fill(key);
+      const row = table.rows.filter({ has: page.getByText(key, { exact: true }) });
+      const cell = await table.cell(row, "Value");
+      await expect(cell).toHaveText("first line...");
       expect((await catalog.listCommonVariables())[key]).toBe("first line\nsecond line");
 
-      await page.getByRole("textbox", { name: "Search variables..." }).fill(key);
-      const row = table.rows.filter({ has: page.getByText(key, { exact: true }) });
-      // A value of more than one line is drawn as its first line.
-      await expect(await table.cell(row, "Value")).toHaveText("first line...");
+      await cell.getByRole("button").click();
+      const editor = cell.getByRole("textbox");
+      await expect(editor).toBeFocused();
+      await expect(editor).toHaveValue("first line\nsecond line");
+      await editor.fill("updated");
+      await editor.press("Shift+Enter");
+      await editor.pressSequentially("second line");
+      await editor.press("Enter");
+      await expect(cell).toHaveText("updated...");
+      expect((await catalog.listCommonVariables())[key]).toBe("updated\nsecond line");
     } finally {
       await catalog.deleteCommonVariables([key]).catch(leftBehind(`common variable ${key}`));
     }
@@ -84,25 +99,16 @@ test.describe("admin tools", () => {
 
   test("a secured value is left nowhere on the page", async ({ page, catalog, run }) => {
     await ensureSecretFixture(catalog);
-    const key = tokenized(run, "ui-secured");
+    const key = tokenized(run, callToken("ui-secured"));
     const value = `secret-${callToken()}`;
 
-    await page.goto("/admintools/variables/secured");
-    await page.getByRole("textbox", { name: "Search secrets..." }).fill(SECRET_FIXTURE_NAME);
-    const secretRow = rowOf(page, SECRET_FIXTURE_NAME);
-    await secretRow.getByTestId("secured-variables-add").click();
-    const keyField = page.getByPlaceholder("Key");
-    await expect(keyField).toBeFocused();
+    await expandSecret(page);
+    await page.getByRole("columnheader").getByTestId("variable-create").click();
     try {
-      await keyField.fill(key);
-      await page.getByPlaceholder("Value").fill(value);
-      await page.getByPlaceholder("Value").press("Enter");
-
+      await addVariable(page, key, value);
       const row = rowOf(page, key);
       await expect(await new TableView(page).cell(row, "Value")).toHaveText("*****");
       expect(await catalog.securedVariablesInSecret(SECRET_FIXTURE_NAME)).toContain(key);
-      // The typed value is kept only by the editor row, which closes once the variable is stored.
-      await expect(page.getByPlaceholder("Value")).toHaveCount(0);
       await expect(page.getByText(value)).toHaveCount(0);
       const fields = await page.locator("input, textarea").evaluateAll((elements) => elements.map((each) => (each as HTMLInputElement).value));
       expect(fields).not.toContain(value);
@@ -113,13 +119,10 @@ test.describe("admin tools", () => {
 
   test("a secured variable is edited from an empty value", async ({ page, catalog, run }) => {
     await ensureSecretFixture(catalog);
-    const key = tokenized(run, "ui-secured-edit");
+    const key = tokenized(run, callToken("ui-secured-edit"));
     await catalog.addSecuredVariables(SECRET_FIXTURE_NAME, { [key]: "stored" });
     try {
-      await page.goto("/admintools/variables/secured");
-      await page.getByRole("textbox", { name: "Search secrets..." }).fill(SECRET_FIXTURE_NAME);
-      const secretRow = rowOf(page, SECRET_FIXTURE_NAME);
-      await secretRow.getByRole("button", { name: "Expand row" }).click();
+      await expandSecret(page);
       const row = rowOf(page, key);
       await row.getByText("*****", { exact: true }).click();
       const editor = row.getByRole("textbox");

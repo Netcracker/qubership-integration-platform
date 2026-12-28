@@ -1,7 +1,7 @@
 import { Button, Space } from "antd";
 import React from "react";
 import { OverridableIcon } from "../../icons/IconProvider.tsx";
-import { confirmAndRun } from "../../misc/confirm-utils.ts";
+import { confirmAndRun } from "../../misc/confirm-utils.tsx";
 
 export interface AiAssistantHeaderActionsProps {
   onNewChat: () => void;

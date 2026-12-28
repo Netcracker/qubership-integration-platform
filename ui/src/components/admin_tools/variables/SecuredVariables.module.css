@@ -1,5 +1,24 @@
 @import url("./variables.module.css");
 
+.expandedSecret > td {
+  padding: 0 !important;
+}
+
+.expandedSecret :global(.ant-table) {
+  margin: 0 !important;
+}
+
+.expandedSecret :global(.ant-table-selection-col) {
+  width: 1%;
+}
+
+.expandedSecret :global(.ant-table-selection-column) {
+  padding-inline-start: calc(
+    var(--ant-table-cell-padding-inline-sm) + 24px
+  ) !important;
+  text-align: start !important;
+}
+
 .secret-content {
   display: flex;
   justify-content: space-between;

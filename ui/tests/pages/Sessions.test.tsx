@@ -187,7 +187,7 @@ jest.mock("../../src/misc/download-utils.ts", () => ({
   downloadFile: jest.fn(),
 }));
 
-jest.mock("../../src/misc/confirm-utils.ts", () => ({
+jest.mock("../../src/misc/confirm-utils.tsx", () => ({
   confirmAndRun: (opts: {
     content: unknown;
     onOk: () => void | Promise<void>;

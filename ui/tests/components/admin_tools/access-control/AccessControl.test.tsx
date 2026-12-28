@@ -58,7 +58,7 @@ jest.mock("../../../../src/hooks/useDeployments", () => ({
     .mockReturnValue({ isLoading: false, deployments: [] }),
 }));
 
-jest.mock("../../../../src/misc/confirm-utils.ts", () => ({
+jest.mock("../../../../src/misc/confirm-utils.tsx", () => ({
   confirmAndRun: ({ onOk }: { onOk: () => void | Promise<void> }) => onOk(),
 }));
 
