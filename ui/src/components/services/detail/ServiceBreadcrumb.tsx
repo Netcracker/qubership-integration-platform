@@ -1,3 +1,4 @@
+import { apiGroupsPath } from "../../../misc/service-path.ts";
 import { isVsCode } from "../../../api/rest/vscodeExtensionApi.ts";
 import { IntegrationSystemType } from "../../../api/apiTypes.ts";
 import { useNavigate } from "react-router-dom";
@@ -23,7 +24,7 @@ export const ServiceNameBreadcrumbItem: React.FC<
       ? `/services/context/${props.id}/parameters`
       : props.type === IntegrationSystemType.MCP
         ? `/services/mcp/${props.id}/parameters`
-        : `/services/systems/${props.id}/specificationGroups`;
+        : apiGroupsPath(props.id ?? "");
 
   return (
     <a

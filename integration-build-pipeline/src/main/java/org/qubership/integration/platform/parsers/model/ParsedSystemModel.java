@@ -23,8 +23,8 @@ import java.util.List;
  *
  * <p>A parser fills in only what the specification itself carries: the description, the declared
  * version, and the operations. The version is the value declared in the specification, or
- * {@code null} when the specification declares none; in that case the catalog generates an
- * incrementing version. Identity, the resolved version name, the source, and the link to the owning
+ * {@code null} when the specification declares none. The catalog resolves the version when the
+ * parser leaves it unset. Identity, the resolved version name, the source, and the link to the owning
  * specification group belong to the persistence layer and are assigned when the catalog maps this
  * model onto its {@code SystemModel} entity.
  *
@@ -41,6 +41,11 @@ public interface ParsedSystemModel {
     String getVersion();
 
     void setVersion(String version);
+
+    /** Returns the source name to mark as the root, or {@code null} to preserve the incoming root selection. */
+    default String getRootSourceName() {
+        return null;
+    }
 
     List<ParsedOperation> getOperations();
 

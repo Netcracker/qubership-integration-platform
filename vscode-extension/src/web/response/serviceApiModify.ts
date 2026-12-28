@@ -1,5 +1,8 @@
+import { removeEnvironment } from "./serviceDetails";
+
 import type {
   ContextSystem,
+  EntityLabel,
   Environment,
   EnvironmentRequest,
   EnvironmentSourceType,
@@ -9,48 +12,59 @@ import type {
   SpecificationGroup,
   SystemRequest,
 } from "@netcracker/qip-ui";
-import { IntegrationSystemType } from "../api-services/servicesTypes";
-import * as yaml from "yaml";
-import {
-  getContextService,
-  getMainService,
-  getMcpService,
-  getService,
-} from "./serviceApiRead";
-import vscode, { ExtensionContext, Uri } from "vscode";
-import { ContentParser } from "../api-services/parsers/ContentParser";
-import { FILE_EXTENSIONS } from "./file/fileExtensions";
-import { fileApi } from "./file/fileApiProvider";
-import { refreshCipExplorer } from "../extension";
+import * as vscode from "vscode";
+import { Uri, type ExtensionContext } from "vscode";
 import { LabelUtils } from "../api-services/LabelUtils";
-import { CIP_SCHEMA_URLS } from "../services/cipSchemas";
-import { CipFileType, validateAllowedSystemProtocol } from "./serviceApiUtils";
+import { IntegrationSystemType } from "../api-services/servicesTypes";
+import { refreshCipExplorer } from "../extension";
+import { getCipDocumentSchemaType } from "../services/cipSchemas";
+import { fileApi } from "./file/fileApiProvider";
+import { extractFilename, FILE_EXTENSIONS } from "./file/fileExtensions";
+import {
+  findApiInService,
+  getServiceType,
+  readServiceGroups,
+  requireGroup,
+  serviceDirectory,
+  serviceSchema,
+  type ServiceDocument,
+} from "./file/serviceFiles";
+import { withServiceChange, writeYamlChanges } from "./file/writeYamlChanges";
+import { getContextService, getMainService, getMcpService, getService } from "./serviceApiRead";
+import { validateAllowedSystemProtocol } from "./serviceApiUtils";
+
+export { deleteService,deleteSpecificationByUri,deleteSpecificationGroup,deleteSpecificationGroupByUri,deleteSpecificationModel } from "./serviceApiDelete";
+
+function applyCommonServiceMetadata(
+  service: any,
+  serviceRequest: { name?: string; description?: string; labels?: EntityLabel[] },
+): void {
+  if (!service.content) {
+    service.content = {};
+  }
+  if (serviceRequest.name !== undefined) {
+    service.name = serviceRequest.name;
+  }
+  if (serviceRequest.description !== undefined && serviceRequest.description !== (service.content.description ?? "")) {
+    service.content.description = serviceRequest.description;
+  }
+  if (serviceRequest.labels !== undefined && (serviceRequest.labels.length || service.content.labels?.length)) {
+    service.content.labels = LabelUtils.fromEntityLabels(serviceRequest.labels);
+  }
+}
 
 export async function updateContextService(
   serviceFileUri: Uri,
   serviceId: string,
   serviceRequest: Partial<ContextSystem>,
 ): Promise<ContextSystem> {
-  const service = await fileApi.getContextService(serviceFileUri, serviceId);
+  return await withServiceChange(serviceFileUri, async () => {
+    const service = await fileApi.getContextService(serviceFileUri, serviceId);
+    applyCommonServiceMetadata(service, serviceRequest);
 
-  if (!service.content) {
-    service.content = {};
-  }
-
-  if (serviceRequest.name !== undefined) {
-    service.name = serviceRequest.name;
-  }
-  if (serviceRequest.description !== undefined) {
-    service.content.description = serviceRequest.description;
-  }
-  if (serviceRequest.labels !== undefined) {
-    service.content.labels = LabelUtils.fromEntityLabels(serviceRequest.labels);
-  }
-
-  await writeMainService(serviceFileUri, service);
-  const updatedService = await getContextService(serviceFileUri, serviceId);
-
-  return updatedService;
+    await fileApi.writeMainService(serviceFileUri, service);
+    return await getContextService(serviceFileUri, serviceId);
+  });
 }
 
 export async function updateMcpService(
@@ -58,35 +72,21 @@ export async function updateMcpService(
   serviceId: string,
   serviceRequest: Partial<MCPSystem>,
 ): Promise<MCPSystem> {
-  const service = await fileApi.getContextService(serviceFileUri, serviceId);
+  return await withServiceChange(serviceFileUri, async () => {
+    const service = await fileApi.getContextService(serviceFileUri, serviceId);
+    applyCommonServiceMetadata(service, serviceRequest);
 
-  if (!service.content) {
-    service.content = {};
-  }
+    if (serviceRequest.instructions !== undefined) {
+      service.content.instructions = serviceRequest.instructions;
+    }
 
-  if (serviceRequest.name !== undefined) {
-    service.name = serviceRequest.name;
-  }
-  if (serviceRequest.description !== undefined) {
-    service.content.description = serviceRequest.description;
-  }
+    if (serviceRequest.identifier !== undefined) {
+      service.content.identifier = serviceRequest.identifier;
+    }
 
-  if (serviceRequest.instructions !== undefined) {
-    service.content.instructions = serviceRequest.instructions;
-  }
-
-  if (serviceRequest.identifier !== undefined) {
-    service.content.identifier = serviceRequest.identifier;
-  }
-
-  if (serviceRequest.labels !== undefined) {
-    service.content.labels = LabelUtils.fromEntityLabels(serviceRequest.labels);
-  }
-
-  await writeMainService(serviceFileUri, service);
-  const updatedService = await getMcpService(serviceFileUri, serviceId);
-
-  return updatedService;
+    await fileApi.writeMainService(serviceFileUri, service);
+    return await getMcpService(serviceFileUri, serviceId);
+  });
 }
 
 export async function updateService(
@@ -94,52 +94,33 @@ export async function updateService(
   serviceId: string,
   serviceRequest: Partial<IntegrationSystem>,
 ): Promise<IntegrationSystem> {
-  const service: any = await getMainService(serviceFileUri);
+  return await withServiceChange(serviceFileUri, async () => {
+    await fileApi.writeMainService(serviceFileUri, (service) => {
+      if (service.id !== serviceId) {
+        console.error(
+          `ServiceId mismatch: expected ${serviceId}, got ${service.id}`,
+        );
+        throw Error("ServiceId mismatch");
+      }
 
-  if (service.id !== serviceId) {
-    console.error(
-      `ServiceId mismatch: expected ${serviceId}, got ${service.id}`,
-    );
-    throw Error("ServiceId mismatch");
-  }
-
-  if (!service.content) {
-    service.content = {};
-  }
-
-  if (serviceRequest.name !== undefined) {
-    service.name = serviceRequest.name;
-  }
-  if (serviceRequest.description !== undefined) {
-    service.content.description = serviceRequest.description;
-  }
-  if (serviceRequest.labels !== undefined) {
-    service.content.labels = LabelUtils.fromEntityLabels(serviceRequest.labels);
-  }
-  if (serviceRequest.type !== undefined) {
-    validateAllowedSystemProtocol(
-      serviceRequest.type,
-      service.content.protocol,
-    );
-    service.content.integrationSystemType = serviceRequest.type;
-  }
-  // No protocol here, matching the catalog's SystemRequestDTO. The UI spreads the whole service
-  // into this request, so taking it back would overwrite a stored SOAP with the `http` the read
-  // reports. Specification import sets it.
-  if (serviceRequest.extendedProtocol !== undefined) {
-    service.content.extendedProtocol = serviceRequest.extendedProtocol;
-  }
-  if (serviceRequest.specification !== undefined) {
-    service.content.specification = serviceRequest.specification;
-  }
-  if (serviceRequest.activeEnvironmentId !== undefined) {
-    service.content.activeEnvironmentId = serviceRequest.activeEnvironmentId;
-  }
-
-  await writeMainService(serviceFileUri, service);
-  const updatedService = await getService(serviceFileUri, serviceId);
-
-  return updatedService;
+      applyCommonServiceMetadata(service, serviceRequest);
+      if (serviceRequest.type !== undefined && serviceRequest.type !== getServiceType(service, serviceFileUri)) {
+        validateAllowedSystemProtocol(serviceRequest.type, service.content.protocol);
+        if (getCipDocumentSchemaType(service.$schema ?? "")?.endsWith("_SERVICE")) {
+          service.$schema = serviceSchema(serviceRequest.type);
+        } else {
+          service.content.integrationSystemType = serviceRequest.type;
+        }
+      }
+      // Specification import owns the stored protocol. Reads can expose a transport such as HTTP for SOAP.
+      for (const field of ["extendedProtocol", "specification", "activeEnvironmentId"] as const) {
+        if (serviceRequest[field] !== undefined && serviceRequest[field] !== (service.content[field] ?? "")) {
+          service.content[field] = serviceRequest[field];
+        }
+      }
+    });
+    return await getService(serviceFileUri, serviceId);
+  });
 }
 
 export async function createService(
@@ -150,14 +131,14 @@ export async function createService(
   try {
     const serviceId = crypto.randomUUID();
 
+    const type = serviceRequest.type || "EXTERNAL";
     const service = {
-      $schema: CIP_SCHEMA_URLS.SERVICE,
+      $schema: serviceSchema(type),
       id: serviceId,
       name: serviceRequest.name,
       content: {
         description: serviceRequest.description || "",
         activeEnvironmentId: "",
-        integrationSystemType: serviceRequest.type || "EXTERNAL",
         extendedProtocol: "",
         specification: "",
         environments: [],
@@ -165,7 +146,7 @@ export async function createService(
       },
     };
 
-    const serviceFolderUri = vscode.Uri.joinPath(mainFolderUri, serviceId);
+    const serviceFolderUri = await serviceDirectory(mainFolderUri, serviceId);
     const ext = FILE_EXTENSIONS;
     const serviceFileUri = vscode.Uri.joinPath(
       serviceFolderUri,
@@ -178,7 +159,7 @@ export async function createService(
       name: service.name,
       description: service.content.description || "",
       activeEnvironmentId: service.content.activeEnvironmentId || "",
-      type: service.content.integrationSystemType,
+      type,
       internalServiceName: "",
       protocol: "",
       extendedProtocol: service.content.extendedProtocol || "",
@@ -199,51 +180,30 @@ export async function updateEnvironment(
   environmentId: string,
   environmentRequest: EnvironmentRequest,
 ): Promise<Environment> {
-  const service: any = await getMainService(serviceFileUri);
-  if (service.id !== serviceId) {
-    console.error(`ServiceId mismatch`);
-    throw Error("ServiceId mismatch");
-  }
-
-  if (!service.content) {
-    service.content = {};
-  }
-  if (!service.content.environments) {
-    service.content.environments = [];
-  }
-
-  const environmentIndex = service.content.environments.findIndex(
-    (env: any) => env.id === environmentId,
-  );
-  if (environmentIndex === -1) {
-    console.error(`EnvironmentId not found`);
-    throw Error("EnvironmentId not found");
-  }
-
-  const environment = service.content.environments[environmentIndex];
-
-  if (environmentRequest.name !== undefined) {
-    environment.name = environmentRequest.name;
-  }
-  if (environmentRequest.address !== undefined) {
-    environment.address = environmentRequest.address;
-  }
-  if (environmentRequest.sourceType !== undefined) {
-    environment.sourceType = environmentRequest.sourceType;
-  }
-  if (environmentRequest.properties !== undefined) {
-    environment.properties = environmentRequest.properties;
-  }
-  if (environmentRequest.labels !== undefined) {
-    environment.labels = LabelUtils.fromEntityLabels(environmentRequest.labels);
-  }
-
-  await writeMainService(serviceFileUri, service);
-
-  return {
-    ...environment,
-    labels: LabelUtils.toEntityLabels(environment.labels),
-  } as Environment;
+  return await withServiceChange(serviceFileUri, async () => {
+    let updated!: Environment;
+    await fileApi.writeMainService(serviceFileUri, (service) => {
+      const environments = serviceEnvironments(service, serviceId);
+      const environment = environments[findEnvironmentIndex(environments, environmentId)];
+      if (environmentRequest.name !== undefined) {
+        environment.name = environmentRequest.name;
+      }
+      if (environmentRequest.address !== undefined) {
+        environment.address = environmentRequest.address;
+      }
+      if (environmentRequest.sourceType !== undefined) {
+        environment.sourceType = environmentRequest.sourceType;
+      }
+      if (environmentRequest.properties !== undefined) {
+        environment.properties = environmentRequest.properties;
+      }
+      if (environmentRequest.labels !== undefined) {
+        environment.labels = LabelUtils.fromEntityLabels(environmentRequest.labels);
+      }
+      updated = { ...environment, systemId: serviceId, labels: LabelUtils.toEntityLabels(environment.labels ?? []) };
+    });
+    return updated;
+  });
 }
 
 export async function createEnvironment(
@@ -251,39 +211,29 @@ export async function createEnvironment(
   serviceId: string,
   environmentRequest: EnvironmentRequest,
 ): Promise<Environment> {
-  const service: any = await getMainService(serviceFileUri);
-  if (service.id !== serviceId) {
-    console.error(`ServiceId mismatch`);
-    throw Error("ServiceId mismatch");
-  }
+  return await withServiceChange(serviceFileUri, async () => {
+    const environmentId = crypto.randomUUID();
+    const environment = {
+      id: environmentId,
+      name: environmentRequest.name,
+      description: "",
+      address: environmentRequest.address,
+      sourceType:
+        environmentRequest.sourceType || ("MANUAL" as EnvironmentSourceType),
+      properties: environmentRequest.properties || {},
+      labels: LabelUtils.fromEntityLabels(environmentRequest.labels || []),
+    };
 
-  if (!service.content) {
-    service.content = {};
-  }
-  if (!service.content.environments) {
-    service.content.environments = [];
-  }
+    await fileApi.writeMainService(serviceFileUri, (service) => {
+      serviceEnvironments(service, serviceId).push(environment);
+    });
 
-  const environmentId = crypto.randomUUID();
-  const environment = {
-    id: environmentId,
-    name: environmentRequest.name,
-    description: "",
-    address: environmentRequest.address,
-    sourceType:
-      environmentRequest.sourceType || ("MANUAL" as EnvironmentSourceType),
-    properties: environmentRequest.properties || {},
-    labels: LabelUtils.fromEntityLabels(environmentRequest.labels || []),
-  };
-
-  service.content.environments.push(environment);
-  await writeMainService(serviceFileUri, service);
-
-  return {
-    ...environment,
-    systemId: serviceId,
-    labels: LabelUtils.toEntityLabels(environment.labels),
-  };
+    return {
+      ...environment,
+      systemId: serviceId,
+      labels: LabelUtils.toEntityLabels(environment.labels),
+    };
+  });
 }
 
 export async function deleteEnvironment(
@@ -291,38 +241,35 @@ export async function deleteEnvironment(
   serviceId: string,
   environmentId: string,
 ): Promise<void> {
-  const service: any = await getMainService(serviceFileUri);
-  if (service.id !== serviceId) {
-    console.error(`ServiceId mismatch`);
-    throw Error("ServiceId mismatch");
-  }
-
-  if (!service.content) {
-    service.content = {};
-  }
-  if (!service.content.environments) {
-    service.content.environments = [];
-  }
-
-  const environmentIndex = service.content.environments.findIndex(
-    (env: any) => env.id === environmentId,
-  );
-  if (environmentIndex === -1) {
-    console.error(`EnvironmentId not found`);
-    throw Error("EnvironmentId not found");
-  }
-
-  service.content.environments.splice(environmentIndex, 1);
-
-  if (service.content.activeEnvironmentId === environmentId) {
-    service.content.activeEnvironmentId = "";
-  }
-
-  await writeMainService(serviceFileUri, service);
+  await withServiceChange(serviceFileUri, async () => {
+    await fileApi.writeMainService(serviceFileUri, (service) => {
+      if (service.id !== serviceId) {
+        throw new Error("ServiceId mismatch");
+      }
+      if (!removeEnvironment(service.content ?? {}, environmentId, false)) {
+        throw new Error("EnvironmentId not found");
+      }
+    });
+  });
 }
 
-async function writeMainService(serviceFileUri: Uri, service: any) {
-  await fileApi.writeMainService(serviceFileUri, service);
+type StoredEnvironment = Omit<Environment, "labels" | "systemId"> & { labels?: string[] };
+
+function serviceEnvironments(service: ServiceDocument, serviceId: string): StoredEnvironment[] {
+  if (service.id !== serviceId) {
+    throw new Error("ServiceId mismatch");
+  }
+  service.content ??= {};
+  service.content.environments ??= [];
+  return service.content.environments;
+}
+
+function findEnvironmentIndex(environments: StoredEnvironment[], id: string): number {
+  const index = environments.findIndex((environment) => environment.id === id);
+  if (index === -1) {
+    throw new Error("EnvironmentId not found");
+  }
+  return index;
 }
 
 export async function updateApiSpecificationGroup(
@@ -331,41 +278,35 @@ export async function updateApiSpecificationGroup(
   groupRequest: Partial<SpecificationGroup>,
 ): Promise<SpecificationGroup> {
   try {
-    const { groupFile, groupInfo } = await getSpecificationFilesByGroup(
-      serviceFileUri,
-      groupId,
-    );
-
-    if (groupRequest.name !== undefined) {
-      groupInfo.name = groupRequest.name;
-    }
-    if ((groupRequest as any).labels !== undefined) {
-      if (!groupInfo.content) {
-        groupInfo.content = {};
+    return await withServiceChange(serviceFileUri, async () => {
+      const service = await getMainService(serviceFileUri);
+      if (!service) {
+        throw new Error("Service not found");
       }
-      groupInfo.content.labels = LabelUtils.fromEntityLabels(
-        (groupRequest as any).labels,
-      );
-    }
+      const groups = await readServiceGroups(serviceFileUri);
+      const { uri: groupFileUri } = requireGroup(groups.files, groupId, service.id);
+      let groupInfo: any;
+      await writeYamlChanges(groupFileUri, (document) => {
+        if (groupRequest.name !== undefined) {
+          document.name = groupRequest.name;
+        }
+        if (groupRequest.labels !== undefined &&
+            (groupRequest.labels.length || document.content?.labels?.length)) {
+          document.content ??= {};
+          document.content.labels = LabelUtils.fromEntityLabels(groupRequest.labels);
+        }
+        groupInfo = document;
+      });
 
-    if (!groupInfo.content) {
-      groupInfo.content = {};
-    }
-
-    const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-    const groupFileUri = vscode.Uri.joinPath(serviceFolderUri, groupFile);
-    const yamlContent = yaml.stringify(groupInfo);
-    const bytes = new TextEncoder().encode(yamlContent);
-    await fileApi.writeFile(groupFileUri, bytes);
-
-    return {
-      ...groupInfo,
-      labels: LabelUtils.toEntityLabels(groupInfo.content?.labels || []),
-    } as SpecificationGroup;
+      return {
+        ...groupInfo,
+        labels: LabelUtils.toEntityLabels(groupInfo.content?.labels || []),
+      } as SpecificationGroup;
+    });
   } catch (error) {
     console.error("updateApiSpecificationGroup: Error:", error);
     vscode.window.showErrorMessage(
-      `Failed to update specification group: ${error}`,
+      `Failed to update API group: ${error}`,
     );
     throw error;
   }
@@ -377,58 +318,45 @@ export async function updateSpecificationModel(
   modelRequest: Partial<Specification>,
 ): Promise<Specification> {
   try {
-    const { specificationFile, specificationInfo } =
-      await findSpecificationFileById(serviceFileUri, modelId);
+    return await withServiceChange(serviceFileUri, async () => {
+      const { specificationFile, version } = await findSpecificationFileById(serviceFileUri, modelId);
+      const specificationFileUri = Uri.joinPath(serviceFileUri, "..", specificationFile);
+      let specificationInfo: ServiceDocument | undefined;
+      await writeYamlChanges(specificationFileUri, (document: ServiceDocument) => {
+        if (modelRequest.name !== undefined) {
+          document.name = modelRequest.name;
+        }
+        const content = document.content ??= {};
+        if (modelRequest.description !== undefined &&
+            modelRequest.description !== (content.description ?? document.description ?? "")) {
+          if (content.description === undefined && document.description !== undefined) {
+            document.description = modelRequest.description;
+          } else {
+            content.description = modelRequest.description;
+          }
+        }
+        if (modelRequest.labels !== undefined && (modelRequest.labels.length || content.labels?.length)) {
+          content.labels = LabelUtils.fromEntityLabels(modelRequest.labels);
+        }
+        if (modelRequest.version !== undefined && modelRequest.version !== (version ?? "")) {
+          content.version = modelRequest.version;
+        }
+        if (modelRequest.deprecated !== undefined && modelRequest.deprecated !== (content.deprecated ?? false)) {
+          content.deprecated = modelRequest.deprecated;
+        }
+        specificationInfo = document;
+      });
 
-    if (modelRequest.name !== undefined) {
-      specificationInfo.name = modelRequest.name;
-    }
-    if (modelRequest.description !== undefined) {
-      specificationInfo.description = modelRequest.description;
-    }
-    if ((modelRequest as any).labels !== undefined) {
-      if (!specificationInfo.content) {
-        specificationInfo.content = {};
-      }
-      specificationInfo.content.labels = LabelUtils.fromEntityLabels(
-        (modelRequest as any).labels,
-      );
-    }
-    if (modelRequest.version !== undefined) {
-      if (!specificationInfo.content) {
-        specificationInfo.content = {};
-      }
-      specificationInfo.content.version = modelRequest.version;
-    }
-    if (modelRequest.deprecated !== undefined) {
-      if (!specificationInfo.content) {
-        specificationInfo.content = {};
-      }
-      specificationInfo.content.deprecated = modelRequest.deprecated;
-    }
-
-    if (!specificationInfo.content) {
-      specificationInfo.content = {};
-    }
-
-    const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-    const specificationFileUri = vscode.Uri.joinPath(
-      serviceFolderUri,
-      specificationFile,
-    );
-    const yamlContent = yaml.stringify(specificationInfo);
-    const bytes = new TextEncoder().encode(yamlContent);
-    await fileApi.writeFile(specificationFileUri, bytes);
-
-    return {
-      ...specificationInfo,
-      labels: LabelUtils.toEntityLabels(
-        specificationInfo.content?.labels || [],
-      ),
-    } as Specification;
+      return {
+        ...specificationInfo,
+        labels: LabelUtils.toEntityLabels(
+          specificationInfo?.content?.labels || [],
+        ),
+      } as unknown as Specification;
+    });
   } catch (error) {
     console.error("updateSpecificationModel: Error:", error);
-    vscode.window.showErrorMessage(`Failed to update specification: ${error}`);
+    vscode.window.showErrorMessage(`Failed to update API version: ${error}`);
     throw error;
   }
 }
@@ -438,437 +366,41 @@ export async function deprecateModel(
   modelId: string,
 ): Promise<Specification> {
   try {
-    const { specificationFile, specificationInfo } =
-      await findSpecificationFileById(serviceFileUri, modelId);
-
-    if (!specificationInfo.content) {
-      specificationInfo.content = {};
-    }
-    specificationInfo.content.deprecated = true;
-
-    const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-    const specificationFileUri = vscode.Uri.joinPath(
-      serviceFolderUri,
-      specificationFile,
-    );
-    const yamlContent = yaml.stringify(specificationInfo);
-    const bytes = new TextEncoder().encode(yamlContent);
-    await fileApi.writeFile(specificationFileUri, bytes);
+    const specificationInfo = await withServiceChange(serviceFileUri, async () => {
+      const { specificationFile } = await findSpecificationFileById(serviceFileUri, modelId);
+      const specificationFileUri = Uri.joinPath(serviceFileUri, "..", specificationFile);
+      let updated: ServiceDocument | undefined;
+      await writeYamlChanges(specificationFileUri, (document: ServiceDocument) => {
+        document.content ??= {};
+        document.content.deprecated = true;
+        updated = document;
+      });
+      return updated;
+    });
 
     vscode.window.showInformationMessage(
-      `Specification "${specificationInfo.name}" has been deprecated successfully!`,
+      `API version "${specificationInfo?.name}" has been deprecated successfully!`,
     );
 
-    return specificationInfo as Specification;
+    return specificationInfo as unknown as Specification;
   } catch (error) {
     console.error("[deprecateModel] Error:", error);
     vscode.window.showErrorMessage(
-      `Failed to deprecate specification: ${error}`,
+      `Failed to deprecate API version: ${error}`,
     );
     throw error;
   }
-}
-
-async function getSpecificationFilesByGroup(
-  serviceFileUri: Uri,
-  groupId: string,
-): Promise<{
-  groupFile: string;
-  groupInfo: any;
-  specificationFiles: string[];
-}> {
-  const service = await getMainService(serviceFileUri);
-  if (!service) {
-    throw new Error("Service not found");
-  }
-
-  const groupFiles = await fileApi.getSpecificationGroupFiles(serviceFileUri);
-
-  let groupFileToDelete: string | null = null;
-  let groupInfo: any = null;
-
-  for (const fileName of groupFiles) {
-    try {
-      const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-      const fileUri = vscode.Uri.joinPath(serviceFolderUri, fileName);
-      const parsed = await ContentParser.parseContentFromFile(fileUri);
-
-      if (parsed.id === groupId) {
-        groupFileToDelete = fileName;
-        groupInfo = parsed;
-        break;
-      }
-    } catch (error) {
-      console.error(
-        `Error reading specification group file ${fileName}:`,
-        error,
-      );
-    }
-  }
-
-  if (!groupFileToDelete || !groupInfo) {
-    throw new Error(`Specification group with id ${groupId} not found`);
-  }
-
-  const specificationFiles =
-    await fileApi.getSpecificationFiles(serviceFileUri);
-  let groupSpecificationFiles: string[] = [];
-
-  for (const fileName of specificationFiles) {
-    try {
-      const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-      const fileUri = vscode.Uri.joinPath(serviceFolderUri, fileName);
-      const parsed = await ContentParser.parseContentFromFile(fileUri);
-
-      if (parsed?.content?.parentId === groupId) {
-        groupSpecificationFiles.push(fileName);
-      }
-    } catch (error) {
-      console.error(`Error reading specification file ${fileName}:`, error);
-    }
-  }
-
-  return {
-    groupFile: groupFileToDelete,
-    groupInfo,
-    specificationFiles: groupSpecificationFiles,
-  };
 }
 
 async function findSpecificationFileById(
   serviceFileUri: Uri,
   modelId: string,
-): Promise<{ specificationFile: string; specificationInfo: any }> {
-  const specificationFiles =
-    await fileApi.getSpecificationFiles(serviceFileUri);
-
-  let specificationFileToDelete: string | null = null;
-  let specificationInfo: any = null;
-
-  for (const fileName of specificationFiles) {
-    try {
-      const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-      const fileUri = vscode.Uri.joinPath(serviceFolderUri, fileName);
-      const parsed = await ContentParser.parseContentFromFile(fileUri);
-
-      if (parsed.id === modelId) {
-        specificationFileToDelete = fileName;
-        specificationInfo = parsed;
-        break;
-      }
-    } catch (error) {
-      console.error(`Error reading specification file ${fileName}:`, error);
-    }
+): Promise<{ specificationFile: string; specificationInfo: any; version?: string }> {
+  const api = await findApiInService(serviceFileUri, modelId);
+  if (!api) {
+    throw new Error(`API version with id ${modelId} not found`);
   }
-
-  if (!specificationFileToDelete || !specificationInfo) {
-    throw new Error(`Specification with id ${modelId} not found`);
-  }
-
-  return {
-    specificationFile: specificationFileToDelete,
-    specificationInfo,
-  };
-}
-
-async function deleteSourceFilesFromSpecificationSources(
-  serviceFileUri: Uri,
-  specificationInfo: any,
-): Promise<void> {
-  if (
-    !specificationInfo.content?.specificationSources ||
-    specificationInfo.content.specificationSources.length === 0
-  ) {
-    return;
-  }
-
-  const foldersToCheck: string[] = [];
-
-  for (const source of specificationInfo.content.specificationSources) {
-    try {
-      const filePath = source.fileName;
-      if (filePath) {
-        const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-        const sourceFileUri = vscode.Uri.joinPath(
-          serviceFolderUri,
-          "resources",
-          filePath,
-        );
-
-        try {
-          await fileApi.deleteFile(sourceFileUri);
-          const folderPath = filePath.split("/")[0];
-          if (folderPath && !foldersToCheck.includes(folderPath)) {
-            foldersToCheck.push(folderPath);
-          }
-        } catch (error) {
-          if (
-            !(error instanceof Error && error.message.includes("not empty"))
-          ) {
-            console.error(`Error deleting source file ${source.name}:`, error);
-          }
-        }
-      }
-    } catch (error) {
-      console.error(`Error processing source file ${source.name}:`, error);
-    }
-  }
-
-  for (const folderName of foldersToCheck) {
-    try {
-      const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-      const folderUri = vscode.Uri.joinPath(
-        serviceFolderUri,
-        "resources",
-        folderName,
-      );
-      await fileApi.deleteFile(folderUri);
-    } catch (error) {
-      if (!(error instanceof Error && error.message.includes("not empty"))) {
-        console.error(`Error checking folder ${folderName}:`, error);
-      }
-    }
-  }
-}
-
-/**
- * @public
- * Public API re-exported via `src/web/index.ts` for use in custom actions in apps based on this extension.
- * Intentionally not called by `apiRouter.ts`. Do not remove.
- */
-export async function deleteSpecificationByUri(
-  specificationFileUri: Uri,
-): Promise<void> {
-  try {
-    let specificationInfo: any = null;
-    try {
-      specificationInfo =
-        await ContentParser.parseContentFromFile(specificationFileUri);
-    } catch (error) {
-      console.error(
-        `Error reading specification file ${specificationFileUri.path}:`,
-        error,
-      );
-    }
-
-    if (specificationInfo?.id) {
-      try {
-        const extensions = FILE_EXTENSIONS;
-        const groupId = specificationInfo.content?.parentId;
-
-        if (!groupId) {
-          throw new Error(
-            `Specification ${specificationInfo.id} does not contain a parent group id`,
-          );
-        }
-
-        const groupFileUri = await fileApi.findFileById(
-          groupId,
-          extensions.specificationGroup,
-        );
-        const groupInfo =
-          await ContentParser.parseContentFromFile(groupFileUri);
-        const serviceId = groupInfo?.content?.parentId;
-
-        if (!serviceId) {
-          throw new Error(
-            `Specification group ${groupId} does not contain a parent service id`,
-          );
-        }
-
-        const serviceFileUri = await fileApi.findFileById(
-          serviceId,
-          extensions.service,
-        );
-        await deleteSpecificationModel(
-          serviceFileUri,
-          specificationInfo.id,
-          true,
-        );
-        return;
-      } catch (error) {
-        console.error(
-          `Error deleting specification by id ${specificationInfo.id}:`,
-          error,
-        );
-      }
-    }
-
-    if (specificationInfo) {
-      await deleteSourceFilesFromSpecificationSources(
-        specificationFileUri,
-        specificationInfo,
-      );
-    }
-
-    await fileApi.deleteFile(specificationFileUri);
-  } catch (error) {
-    console.error("[deleteSpecificationByUri] Error:", error);
-    throw error;
-  }
-}
-
-export async function deleteSpecificationGroup(
-  serviceFileUri: Uri,
-  groupId: string,
-  silent = false,
-): Promise<void> {
-  try {
-    const { groupFile, groupInfo, specificationFiles } =
-      await getSpecificationFilesByGroup(serviceFileUri, groupId);
-
-    for (const specFileName of specificationFiles) {
-      try {
-        const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-        const fileUri = vscode.Uri.joinPath(serviceFolderUri, specFileName);
-        const specInfo = await ContentParser.parseContentFromFile(fileUri);
-
-        await deleteSourceFilesFromSpecificationSources(
-          serviceFileUri,
-          specInfo,
-        );
-      } catch (error) {
-        console.error(
-          `Error processing specification file ${specFileName}:`,
-          error,
-        );
-      }
-    }
-
-    for (const specFileName of specificationFiles) {
-      try {
-        const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-        const fileUri = vscode.Uri.joinPath(serviceFolderUri, specFileName);
-        await fileApi.deleteFile(fileUri);
-      } catch (error) {
-        console.error(
-          `Error deleting specification file ${specFileName}:`,
-          error,
-        );
-      }
-    }
-
-    const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-    const groupFileUri = vscode.Uri.joinPath(serviceFolderUri, groupFile);
-    await fileApi.deleteFile(groupFileUri);
-
-    if (!silent) {
-      vscode.window.showInformationMessage(
-        `Specification group "${groupInfo.name}" has been deleted successfully!`,
-      );
-    }
-  } catch (error) {
-    console.error("deleteSpecificationGroup: Error:", error);
-    if (!silent) {
-      vscode.window.showErrorMessage(
-        `Failed to delete specification group: ${error}`,
-      );
-    }
-    throw error;
-  }
-}
-
-/**
- * @public
- * Public API re-exported via `src/web/index.ts` for use in custom actions in apps based on this extension.
- * Intentionally not called by `apiRouter.ts`. Do not remove.
- */
-export async function deleteSpecificationGroupByUri(
-  specificationGroupFileUri: Uri,
-): Promise<void> {
-  try {
-    const groupInfo =
-      await ContentParser.parseContentFromFile(specificationGroupFileUri);
-
-    if (!groupInfo?.id) {
-      throw new Error(
-        `Specification group file ${specificationGroupFileUri.path} does not contain an id`,
-      );
-    }
-
-    const extensions = FILE_EXTENSIONS;
-    const serviceId = groupInfo?.content?.parentId;
-
-    if (!serviceId) {
-      throw new Error(
-        `Specification group file ${specificationGroupFileUri.path} does not contain a parent service id`,
-      );
-    }
-
-    const serviceFileUri = await fileApi.findFileById(
-      serviceId,
-      extensions.service,
-    );
-    await deleteSpecificationGroup(serviceFileUri, groupInfo.id, true);
-  } catch (error) {
-    console.error("deleteSpecificationGroup: Error:", error);
-    throw error;
-  }
-}
-
-export async function deleteSpecificationModel(
-  serviceFileUri: Uri,
-  modelId: string,
-  silent = false,
-): Promise<void> {
-  try {
-    const { specificationFile, specificationInfo } =
-      await findSpecificationFileById(serviceFileUri, modelId);
-
-    await deleteSourceFilesFromSpecificationSources(
-      serviceFileUri,
-      specificationInfo,
-    );
-
-    const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-    const specificationFileUri = vscode.Uri.joinPath(
-      serviceFolderUri,
-      specificationFile,
-    );
-    await fileApi.deleteFile(specificationFileUri);
-
-    if (!silent) {
-      vscode.window.showInformationMessage(
-        `Specification "${specificationInfo.name}" has been deleted successfully!`,
-      );
-    }
-  } catch (error) {
-    console.error("[deleteSpecificationModel] Error:", error);
-    if (!silent) {
-      vscode.window.showErrorMessage(
-        `Failed to delete specification: ${error}`,
-      );
-    }
-    throw error;
-  }
-}
-
-export async function deleteService(serviceFileUri: Uri): Promise<void> {
-  try {
-    const fileType = await fileApi.getFileType(serviceFileUri).catch(() => CipFileType.UNKNOWN);
-    if ((fileType as unknown as CipFileType) === CipFileType.SERVICE) {
-      const groupFiles = await fileApi.getSpecificationGroupFiles(serviceFileUri).catch(() => [] as string[]);
-      for (const groupFile of groupFiles) {
-        try {
-          const serviceFolderUri = vscode.Uri.joinPath(serviceFileUri, "..");
-          const groupFileUri = vscode.Uri.joinPath(serviceFolderUri, groupFile);
-          const groupFileContent = await ContentParser.parseContentFromFile(groupFileUri).catch(() => null);
-          if (groupFileContent?.id) {
-            await deleteSpecificationGroup(serviceFileUri, groupFileContent.id, true);
-          }
-        } catch {}
-      }
-    }
-  } catch (e) {
-    console.error("Failed to cleanup resources before deleting service", e);
-  }
-  const directoriesToRemove = await fileApi.getDirectoriesToRemove(serviceFileUri);
-  await fileApi.deleteFile(serviceFileUri);
-  for (const dirToRemove of directoriesToRemove) {
-    try {
-      await fileApi.deleteFile(dirToRemove);
-    } catch {}
-  }
+  return { specificationFile: extractFilename(api.uri), specificationInfo: api.document, version: api.version };
 }
 
 export async function createEmptyService() {

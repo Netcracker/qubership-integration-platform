@@ -81,13 +81,6 @@ jest.mock("../../../../src/misc/download-utils", () => ({
   downloadFile: jest.fn(),
 }));
 
-jest.mock("../../../../src/components/services/utils.tsx", () => {
-  const actual = jest.requireActual<Record<string, unknown>>(
-    "../../../../src/components/services/utils.tsx",
-  );
-  return { ...actual, invalidateServiceCache: jest.fn() };
-});
-
 jest.mock("../../../../src/permissions/ProtectedButton.tsx", () => ({
   ProtectedButton: () => null,
 }));
@@ -230,6 +223,12 @@ describe("ServiceApiSpecsTab operations search", () => {
 
   it("filters the model operations locally without a catalog request in VS Code", async () => {
     isVsCodeFlag = true;
+    mockGetApiSpecifications.mockResolvedValue([
+      {
+        id: "g-1",
+        specifications: [{ id: "spec-1", operations: [opGet, opPost] }],
+      },
+    ]);
     renderTab();
     const input = await waitFor(() => searchInput());
 
@@ -245,6 +244,7 @@ describe("ServiceApiSpecsTab operations search", () => {
 
     await waitFor(() => expect(operationsDataSource()).toEqual([opPost]));
     expect(mockGetOperations).not.toHaveBeenCalled();
+    expect(mockGetSpecificationModel).not.toHaveBeenCalled();
   });
 
   it("clears the operations and reports the failure when the catalog request rejects", async () => {

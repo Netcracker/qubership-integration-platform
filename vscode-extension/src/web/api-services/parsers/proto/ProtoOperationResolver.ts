@@ -1,6 +1,5 @@
 import {
   ProtoData,
-  ProtoService,
   ResolvedProtoOperation,
   JsonSchema,
 } from "./ProtoTypes";
@@ -12,25 +11,27 @@ export class ProtoOperationResolver {
     this.schemaBuilder = new ProtoSchemaBuilder(protoData.typeDefinitions);
   }
 
-  resolve(): ResolvedProtoOperation[] {
+  resolve(selectedMethod?: string): ResolvedProtoOperation[] {
     const operations: ResolvedProtoOperation[] = [];
-    const javaPackage =
-      this.protoData.javaPackage ?? this.protoData.packageName;
-
     for (const service of this.protoData.services) {
+      const packageName = service.packageName ?? this.protoData.packageName;
+      const javaPackage = service.javaPackage ?? this.protoData.javaPackage ?? packageName;
       const path = buildFullyQualifiedName(javaPackage, service.name);
       for (const method of service.methods) {
+        if (selectedMethod && method.name.toLowerCase() !== selectedMethod.toLowerCase()) {
+          continue;
+        }
         const operationId = method.operationId;
         const requestSchema = this.schemaBuilder.buildSchema(
           method.requestType,
           "requests",
-          this.protoData.packageName,
+          packageName,
           operationId,
         );
         const responseSchema = this.schemaBuilder.buildSchema(
           method.responseType,
           "responses",
-          this.protoData.packageName,
+          packageName,
           operationId,
         );
 
@@ -40,6 +41,8 @@ export class ProtoOperationResolver {
           path,
           summary: method.comment,
           serviceName: service.name,
+          packageName,
+          javaPackage,
           requestStream: method.requestStream,
           responseStream: method.responseStream,
           requestType: method.requestType,
@@ -107,16 +110,15 @@ class ProtoSchemaBuilder {
     packageName: string,
     operationId: string,
   ): JsonSchema {
-    const fullyQualifiedTypeName = ensureFullyQualified(typeName, packageName);
     const schema: Record<string, unknown> = {
       $id: `http://system.catalog/schemas/${kind}/${buildFullyQualifiedName(packageName, operationId)}`,
       $schema: "http://json-schema.org/draft-07/schema#",
-      $ref: `#/definitions/${fullyQualifiedTypeName}`,
+      $ref: `#/definitions/${typeName}`,
       definitions: {},
     };
 
     const definitions: Record<string, JsonSchema> = {};
-    this.collectRelatedTypes(definitions, fullyQualifiedTypeName);
+    this.collectRelatedTypes(definitions, typeName);
     schema.definitions = definitions;
 
     return schema as JsonSchema;
@@ -194,22 +196,6 @@ function buildFullyQualifiedName(
     return name;
   }
   return `${packageName}.${name}`;
-}
-
-function ensureFullyQualified(
-  typeName: string,
-  defaultPackage: string,
-): string {
-  if (!typeName) {
-    return typeName;
-  }
-  if (typeName.startsWith(".")) {
-    return typeName.substring(1);
-  }
-  if (typeName.includes(".")) {
-    return typeName;
-  }
-  return defaultPackage ? `${defaultPackage}.${typeName}` : typeName;
 }
 
 function cloneSchema<T extends JsonSchema>(schema: T): T {

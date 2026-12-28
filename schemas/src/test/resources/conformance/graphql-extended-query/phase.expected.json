@@ -1,0 +1,15 @@
+{
+  "typed": {
+    "type": "graphql",
+    "operationType": "query",
+    "sdl": "phase: Int"
+  },
+  "path": "phase: Int",
+  "method": "query",
+  "operationId": "phase",
+  "requestSchema": null,
+  "specification": {
+    "operation": "phase: Int"
+  },
+  "responseSchemas": null
+}

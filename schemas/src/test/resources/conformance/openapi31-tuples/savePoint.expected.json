@@ -1,0 +1,30 @@
+{
+  "operationId": "savePoint",
+  "method": "POST",
+  "path": "/points",
+  "typed": {
+    "name": "savePoint",
+    "type": "openapi",
+    "method": "post",
+    "path": "/points"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "accepted": [[1, 2]],
+    "rejected": [[1], ["x", 2], [1, 2, 3]]
+  },
+  "responseSchemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      { "point": [1, 2], "labels": [1, "home"], "values": [true, "x", 3] },
+      { "labels": [], "values": [] }
+    ],
+    "rejected": [
+      { "point": [1, 2, 3] },
+      { "labels": ["home"] },
+      { "labels": [1, 2] },
+      { "values": [1] }
+    ]
+  }
+}

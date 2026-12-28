@@ -28,7 +28,16 @@ export function createVscodeMock(overrides: Record<string, any> = {}) {
       activeColorTheme: { kind: 2, label: "Dark+" },
       onDidChangeActiveColorTheme: jest.fn(() => ({ dispose: jest.fn() })),
     },
+    languages: {
+      createDiagnosticCollection: jest.fn(() => ({
+        delete: jest.fn(),
+        set: jest.fn(),
+        dispose: jest.fn(),
+      })),
+    },
     workspace: {
+      findFiles: jest.fn().mockResolvedValue([]),
+      onDidSaveTextDocument: jest.fn(() => ({ dispose: jest.fn() })),
       getConfiguration: jest.fn().mockReturnValue({
         get: jest.fn((_key: string, defaultVal: any) => defaultVal),
         inspect: jest.fn(() => undefined),
@@ -76,6 +85,7 @@ export function stubFileApi(extra: Record<string, any> = {}) {
       getContextService: jest.fn(),
       getSpecificationGroupFiles: jest.fn(),
       getSpecificationFiles: jest.fn(),
+      findFiles: jest.fn().mockResolvedValue([]),
       deleteFile: jest.fn(),
       getFileType: jest.fn(),
       parseFile: jest.fn(),

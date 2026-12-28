@@ -12,7 +12,7 @@
 // `setFileApi`.
 import * as fs from "fs";
 import * as path from "path";
-import { resetWorkspace, seedWorkspace, workspaceUri } from "../fake-vscode";
+import { resetWorkspace, seedWorkspace, workspace, workspaceUri } from "../fake-vscode";
 import { bindFileApi } from "../fake-vscode/fileApi";
 import { FileCacheService } from "../../src/web/services/FileCacheService";
 import * as read from "../../src/web/response/serviceApiRead";
@@ -57,8 +57,9 @@ const BROKEN_SPEC_FILE = `services/${SERVICE_ID}/0-broken.specification.cip.yaml
 // A chain whose element points at the fixture specification, which is how the readers fill the
 // `chains` field of a group, a specification and an operation.
 const CALLER_CHAIN_ID = "8cf1a6b2-5f30-4de6-9a1b-6b1c2f4e7d90";
+const CALLER_CHAIN_FILE = `chains/${CALLER_CHAIN_ID}/${CALLER_CHAIN_ID}.chain.cip.yaml`;
 const CALLER_CHAIN = {
-  [`chains/${CALLER_CHAIN_ID}/${CALLER_CHAIN_ID}.chain.cip.yaml`]:
+  [CALLER_CHAIN_FILE]:
     `id: ${CALLER_CHAIN_ID}\nname: orders-caller\ncontent:\n  elements:\n` +
     `  - id: 5b7d3c21-9e84-4f52-8a06-1d2e3f4a5b6c\n    properties:\n` +
     `      integrationSystemId: ${SERVICE_ID}\n` +
@@ -261,18 +262,43 @@ describe("the service read paths over the workspace fixtures", () => {
 
   test("reports the chain that uses the group, the specification and the operation", async () => {
     seedWorkspace(CALLER_CHAIN);
-    const caller = { id: CALLER_CHAIN_ID, name: "orders-caller" };
+    const caller = {
+      id: CALLER_CHAIN_ID,
+      name: "orders-caller",
+      filePath: workspaceUri(CALLER_CHAIN_FILE).toString(),
+    };
 
-    // `SpecificationGroup` and `Specification` declare no `chains` field, although both readers
-    // fill one, so the case reads it structurally.
-    const [group] = (await read.getApiSpecifications(
-      workspaceUri(SERVICE_FILE),
-      SERVICE_ID,
-    )) as any[];
+    const [group] = await read.getApiSpecifications(workspaceUri(SERVICE_FILE), SERVICE_ID);
 
     expect(group.chains).toEqual([caller]);
     expect(group.specifications[0].chains).toEqual([caller]);
-    expect(group.specifications[0].operations[0].chains).toEqual([caller]);
+    expect(group.specifications[0].operations?.[0].chains).toEqual([caller]);
+  });
+
+  test("reports incomplete usage while retaining a readable caller", async () => {
+    seedWorkspace(CALLER_CHAIN);
+    const readDirectory = workspace.fs.readDirectory;
+    const spy = jest.spyOn(workspace.fs, "readDirectory").mockImplementation(async (uri) => {
+      if (uri.path.endsWith(`/chains/${CHAIN_ID}`)) {
+        throw Object.assign(new Error("Cannot list directory"), { code: "NoPermissions" });
+      }
+      return readDirectory(uri);
+    });
+
+    try {
+      const [group] = await read.getApiSpecifications(workspaceUri(SERVICE_FILE), SERVICE_ID);
+
+      expect(group.chains).toEqual([{
+        id: CALLER_CHAIN_ID,
+        name: "orders-caller",
+        filePath: workspaceUri(CALLER_CHAIN_FILE).toString(),
+      }]);
+      expect(group.chainsIncomplete).toBe(true);
+      expect(group.specifications[0].chainsIncomplete).toBe(true);
+      expect(group.specifications[0].operations?.[0].chainsIncomplete).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test("picks the latest specification of the service", async () => {

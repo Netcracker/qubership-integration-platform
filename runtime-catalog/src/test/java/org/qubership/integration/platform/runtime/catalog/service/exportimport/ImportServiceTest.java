@@ -72,6 +72,8 @@ class ImportServiceTest {
     @Mock
     private ChainImportService chainImportService;
     @Mock
+    private ImportedOperationIds importedOperationIds;
+    @Mock
     private TransactionTemplate transactionTemplate;
     @Mock
     private FileMigrationService fileMigrationService;
@@ -83,7 +85,7 @@ class ImportServiceTest {
         MapperAutoConfiguration mappers = new MapperAutoConfiguration();
         service = new ImportService(chainExternalEntityMapper, chainModelMapper, mappers.yamlExportImportMapper(true),
                 mappers.primaryObjectMapper(), actionsLogService, deploymentService, snapshotService, engineService,
-                chainFinderService, chainRepository, importSessionService, chainImportService, transactionTemplate,
+                chainFinderService, chainRepository, importSessionService, chainImportService, importedOperationIds, transactionTemplate,
                 fileMigrationService, List.of());
     }
 

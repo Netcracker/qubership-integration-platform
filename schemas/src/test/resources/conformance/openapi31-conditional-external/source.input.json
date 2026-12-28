@@ -1,0 +1,58 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Orders",
+    "version": "1.0"
+  },
+  "paths": {
+    "/orders": {
+      "get": {
+        "operationId": "getOrders",
+        "responses": {
+          "200": {
+            "description": "Orders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    }
+                  },
+                  "if": {
+                    "properties": {
+                      "kind": {
+                        "$ref": "./types.json#/CheckedKind"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "foo": {
+                        "$ref": "./types.json#/Order"
+                      }
+                    },
+                    "required": [
+                      "foo"
+                    ]
+                  },
+                  "else": {
+                    "properties": {
+                      "foo": {
+                        "$ref": "./types.json#/UncheckedValue"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

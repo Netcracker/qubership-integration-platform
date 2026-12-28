@@ -19,7 +19,7 @@ export class SpecificationImportApiHandler {
     try {
       const result = await this.service.importSpecificationGroup(request);
       console.log(
-        `[SpecificationImportApiHandler] Import completed successfully:`,
+        `[SpecificationImportApiHandler] Import result:`,
         {
           importId: result.id,
           specificationGroupId: result.specificationGroupId,
@@ -54,7 +54,7 @@ export class SpecificationImportApiHandler {
         systemId,
       );
       console.log(
-        `[SpecificationImportApiHandler] Specification import completed successfully:`,
+        `[SpecificationImportApiHandler] Specification import result:`,
         {
           importId: result.id,
           specificationGroupId: result.specificationGroupId,

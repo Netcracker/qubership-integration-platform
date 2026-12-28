@@ -1,0 +1,51 @@
+{
+  "typed": {
+    "type": "protobuf",
+    "package": "orders",
+    "javaPackage": "orders",
+    "service": "Orders",
+    "rpcMethod": "Place"
+  },
+  "operationId": "Orders.Place",
+  "method": "Place",
+  "path": "orders.Orders",
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "accepted": [
+      {
+        "wire": "Ada"
+      },
+      {
+        "wire": "Ada",
+        "note": "Leave at the desk"
+      }
+    ],
+    "rejected": [
+      {},
+      {
+        "raw": "Ada"
+      },
+      {
+        "wire": 1
+      }
+    ]
+  },
+  "responseSchemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [
+      {},
+      {
+        "value": "accepted"
+      }
+    ],
+    "rejected": [
+      {
+        "value": 1
+      },
+      {
+        "wire": "Ada"
+      }
+    ]
+  }
+}

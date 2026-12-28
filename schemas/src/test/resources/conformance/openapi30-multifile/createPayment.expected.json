@@ -1,0 +1,50 @@
+{
+  "operationId": "createPayment",
+  "path": "/payments",
+  "method": "POST",
+  "specification": {
+    "operationId": "createPayment",
+    "requestBody": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/Payment"
+          },
+          "example": {
+            "$ref": "./sample-payment.json"
+          }
+        }
+      },
+      "required": true
+    },
+    "responses": {
+      "204": {
+        "description": "Payment created"
+      }
+    }
+  },
+  "requestSchema": {
+    "application/json": {
+      "required": [
+        "amount"
+      ],
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "integer"
+        }
+      },
+      "definitions": {},
+      "$id": "http://system.catalog/schemas/#/components/schemas/Payment",
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  "responseSchemas": {
+    "204": {}
+  },
+  "typed": {
+    "type": "openapi",
+    "path": "/payments",
+    "method": "post"
+  }
+}

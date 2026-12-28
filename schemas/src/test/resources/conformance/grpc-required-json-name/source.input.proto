@@ -1,0 +1,13 @@
+syntax = "proto2";
+package orders;
+
+message Request {
+  required string raw = 1 [json_name = "wire"];
+  optional string note = 2;
+}
+message Response {
+  optional string value = 1;
+}
+service Orders {
+  rpc Place(Request) returns (Response);
+}

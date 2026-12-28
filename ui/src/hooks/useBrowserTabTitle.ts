@@ -6,7 +6,7 @@ import {
   extractChainId,
   getStaticBrowserTabTitle,
   parseServiceRoute,
-  resolveOperationTabTitle,
+  OPERATION_INFO_TAB_TITLE,
 } from "../misc/browserTabTitle.ts";
 
 async function resolveServiceTabTitle(
@@ -17,63 +17,12 @@ async function resolveServiceTabTitle(
     return null;
   }
 
-  if (route.operationId && route.specId) {
-    try {
-      const [operations, operationInfo] = await Promise.all([
-        api.getOperations(route.specId, {}),
-        api.getOperationInfo(route.operationId),
-      ]);
-      const operation = operations.find((op) => op.id === route.operationId);
-      return resolveOperationTabTitle(
-        operation?.name,
-        operationInfo.specification,
-      );
-    } catch {
-      return resolveOperationTabTitle(undefined, undefined);
-    }
-  }
-
-  if (route.specId && route.groupId) {
-    try {
-      const models = await api.getSpecificationModel(
-        route.systemId,
-        route.groupId,
-      );
-      const model = models.find((m) => m.id === route.specId);
-      if (model?.name) {
-        return model.name;
-      }
-    } catch (error) {
-      console.error(
-        `Unable to get specification: systemId=${route.systemId}, groupId=${route.groupId}`,
-        error,
-      );
-    }
-  }
-
-  if (route.groupId) {
-    try {
-      const groups = await api.getApiSpecifications(route.systemId);
-      const group = groups.find((g) => g.id === route.groupId);
-      if (group?.name) {
-        return group.name;
-      }
-    } catch (error) {
-      console.error(
-        `Unable to get specification: systemId=${route.systemId}, groupId=${route.groupId}`,
-        error,
-      );
-    }
-  }
-
+  if (route.variant === "systems") return null;
   try {
-    // Context and MCP services live under their own catalog endpoints.
     const service =
       route.variant === "context"
         ? await api.getContextService(route.systemId)
-        : route.variant === "mcp"
-          ? await api.getMcpSystem(route.systemId)
-          : await api.getService(route.systemId);
+        : await api.getMcpSystem(route.systemId);
     return service.name;
   } catch {
     return null;
@@ -104,6 +53,11 @@ export function useBrowserTabTitle(): void {
       return;
     }
 
+    const route = parseServiceRoute(pathname);
+    if (route?.variant === "systems") {
+      if (route.operationId) document.title = OPERATION_INFO_TAB_TITLE;
+      return;
+    }
     let cancelled = false;
 
     const applyTitle = (title: string) => {

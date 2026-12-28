@@ -290,7 +290,10 @@ export interface Api {
 
   getNestedChains(folderId: string): Promise<Chain[]>;
 
-  getServicesUsedByChains(chainIds: string[]): Promise<UsedService[]>;
+  getServicesUsedByChains(
+    chainIds: string[],
+    exportSubchains?: boolean,
+  ): Promise<UsedService[]>;
 
   getChainsUsedByService(systemId: string): Promise<BaseEntity[]>;
 
@@ -408,7 +411,7 @@ export interface Api {
 
   updateService(
     id: string,
-    data: Partial<IntegrationSystem>,
+    changes: Partial<IntegrationSystem>,
   ): Promise<IntegrationSystem>;
 
   getContextServices(): Promise<ContextSystem[]>;

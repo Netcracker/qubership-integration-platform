@@ -34,6 +34,7 @@ test.describe("import instructions", () => {
     try {
       await page.getByRole("button", { name: "Add Instruction", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "Add Instruction" });
+      await waitForDialogReady(dialog);
       await dialog.getByRole("textbox", { name: "Id" }).fill(chain.id);
       await dialog.getByRole("button", { name: "Save" }).click();
       await expect(dialog).toBeHidden();

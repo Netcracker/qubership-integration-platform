@@ -42,6 +42,10 @@ export const INLINE_HTTP_TRIGGER = "e2e2000b-0000-4000-8000-000000000002";
 export const INLINE_ASYNC_TRIGGER = "e2e2000b-0000-4000-8000-000000000003";
 export const INLINE_SERVICE_CALL = "e2e2000b-0000-4000-8000-000000000004";
 
+export const EXPORTED_API_SERVICE_ID = "fae10000-0000-4000-8000-000000000000";
+export const EXPORTED_API_CHAIN_ID = "fae10000-0000-4000-8000-000000000001";
+export const EXPORTED_API_SERVICE_CALL = "fae10000-0000-4000-8000-000000000002";
+
 /** The path of a chain file in `fixtures/vscode/workspace/`, relative to the workspace. */
 export const chainFile = (chainId: string) => `chains/${chainId}/${chainId}.chain.cip.yaml`;
 

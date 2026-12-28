@@ -1,0 +1,18 @@
+{
+  "operationId": "listOrders",
+  "method": "GET",
+  "path": "/orders",
+  "typed": {
+    "name": "listOrders",
+    "type": "openapi",
+    "method": "get",
+    "path": "/orders"
+  },
+  "requestSchema": {},
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "200",
+    "accepted": [["normal", "priority"]],
+    "rejected": [["normal"], ["priority", 1], []]
+  }
+}

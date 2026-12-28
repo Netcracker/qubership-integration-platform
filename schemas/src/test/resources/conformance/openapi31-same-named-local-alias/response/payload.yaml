@@ -1,0 +1,7 @@
+type: object
+$defs:
+  Code:
+    $ref: ./types/code.yaml
+properties:
+  confirmation31:
+    $ref: '#/$defs/Code'

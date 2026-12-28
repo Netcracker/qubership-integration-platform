@@ -1,0 +1,17 @@
+openapi: 3.1.0
+info: {title: Shared orders, version: '1.0.0'}
+paths:
+  /orderDetails:
+    get:
+      operationId: readOrder
+      responses:
+        '200':
+          description: Order number
+          content:
+            application/json:
+              schema: {type: string}
+  /health:
+    get:
+      operationId: health
+      responses:
+        '204': {description: Healthy}

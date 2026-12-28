@@ -1,0 +1,48 @@
+{
+  "operationId": "createOrder32",
+  "path": "/orders/32",
+  "method": "POST",
+  "importWarning": "OpenAPI 3.2.0 imported with the 3.1 parser. 3.2-only features may be dropped.",
+  "typed": {
+    "name": "createOrder32",
+    "type": "openapi",
+    "method": "post",
+    "path": "/orders/32"
+  },
+  "schemaExamples": {
+    "mediaType": "application/json",
+    "accepted": [
+      {
+        "quantity32": 10
+      }
+    ],
+    "rejected": [
+      {
+        "quantity32": 9
+      },
+      {
+        "quantity32": "10"
+      }
+    ]
+  },
+  "responseSchemaExamples": {
+    "mediaType": "application/json",
+    "responseStatus": "201",
+    "accepted": [
+      {
+        "confirmation32": "ready"
+      },
+      {
+        "confirmation32": null
+      }
+    ],
+    "rejected": [
+      {
+        "confirmation32": 10
+      },
+      {
+        "confirmation32": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      }
+    ]
+  }
+}

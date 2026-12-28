@@ -1,0 +1,75 @@
+{
+  "typed": {
+    "type": "wsdl",
+    "protocol": "SOAP",
+    "binding": "BoundedValuesBinding"
+  },
+  "path": "",
+  "method": "POST",
+  "operationId": "boundedValues",
+  "schemaExamples": {
+    "mediaType": "application/xml",
+    "accepted": [
+      {
+        "BoundedValuesRequest": {
+          "tag": [
+            "a",
+            "b"
+          ],
+          "note": [
+            "x"
+          ]
+        }
+      },
+      {
+        "BoundedValuesRequest": {
+          "tag": [
+            "a",
+            "b",
+            "c"
+          ],
+          "note": [
+            "w",
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "BoundedValuesRequest": {
+          "tag": [
+            "a"
+          ],
+          "note": [
+            "x"
+          ]
+        }
+      },
+      {
+        "BoundedValuesRequest": {
+          "tag": [
+            "a",
+            "b",
+            "c",
+            "d"
+          ],
+          "note": [
+            "x"
+          ]
+        }
+      },
+      {
+        "BoundedValuesRequest": {
+          "tag": [
+            "a",
+            "b"
+          ],
+          "note": []
+        }
+      }
+    ]
+  }
+}

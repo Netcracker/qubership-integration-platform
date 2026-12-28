@@ -21,6 +21,7 @@ import org.mapstruct.Mapping;
 import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.Operation;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.OperationDTO;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.OperationInfoDTO;
+import org.qubership.integration.platform.runtime.catalog.service.extractor.OperationSchemaExtractor.Schemas;
 
 import java.util.List;
 
@@ -37,6 +38,9 @@ public interface OperationMapper {
 
     List<OperationDTO> toOperationDTOs(List<Operation> operations);
 
-    OperationInfoDTO toOperationInfoDTO(Operation operation);
+    @Mapping(target = "specification", source = "schemas.specification")
+    @Mapping(target = "requestSchema", source = "schemas.requestSchema")
+    @Mapping(target = "responseSchemas", source = "schemas.responseSchemas")
+    OperationInfoDTO toOperationInfoDTO(Operation operation, Schemas schemas);
 
 }

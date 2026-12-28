@@ -1,0 +1,2 @@
+$ref: './base.yaml'
+pattern: 'z$'

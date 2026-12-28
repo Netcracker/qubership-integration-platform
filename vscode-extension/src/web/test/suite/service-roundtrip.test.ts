@@ -1,16 +1,3 @@
-// A change made through the extension's API, saved back over each of the three workspace services.
-//
-// A save reformats: the extension writes `yaml.stringify` of the parsed document, which drops the
-// `---` marker and the scalar quotes a catalog export carries. So a golden under `../golden/` is the
-// reformatted output rather than a copy of its fixture, and each case makes the two claims that hold
-// of a save: the saved bytes equal the golden, and the parsed document equals the fixture with the
-// name change applied.
-//
-// The context and MCP goldens carry an import case in `e2e/specs/api/extension-output.spec.ts` as
-// well. The INTERNAL golden is checked here only, because
-// `e2e/specs/api/service-roundtrip.spec.ts` owns `3b2e9742-139c-4750-bb76-adaf1cc9e3f0` in the
-// parallel-safe `api` project: a one-document service imported under that id would race that case's
-// own import, and each teardown would delete the other's subject.
 import * as assert from "assert";
 import * as vscode from "vscode";
 import * as yaml from "yaml";
@@ -45,23 +32,7 @@ const CASES: ServiceCase[] = [
     kind: "INTERNAL",
     fixture: FIXTURES.service,
     request: (id) => ({ type: "updateService", payload: { id, service: { name: NEW_NAME } } }),
-    // This path reads through `getMainService`, which normalizes with `ServiceNormalizer`: it fills
-    // the fields the fixture omits, and the save writes them back.
-    expected: (fixture) => ({
-      ...fixture,
-      name: NEW_NAME,
-      content: {
-        ...fixture.content,
-        description: "",
-        extendedProtocol: "",
-        specification: "",
-        labels: [],
-        environments: fixture.content.environments.map((environment: any) => ({
-          ...environment,
-          description: "",
-        })),
-      },
-    }),
+    expected: (fixture) => ({ ...fixture, name: NEW_NAME }),
   },
   {
     kind: "context",
@@ -113,4 +84,23 @@ suite("Service file round trip", function () {
       }
     });
   }
+  test("adds the description without reformatting the catalog export", async () => {
+    const copy = "services/roundtrip-description";
+    const fileUri = workspaceUri(`${copy}/${fileNameOf(FIXTURES.service)}`);
+    try {
+      await copyFolder(folderOf(FIXTURES.service), copy);
+      const before = await readText(fileUri);
+      const fixture = yaml.parse(before);
+
+      await callRouter("updateService", {
+        id: fixture.id,
+        service: { description: "Service description" },
+      }, fileUri);
+
+      assert.strictEqual(await readText(fileUri), before + "  description: Service description\n");
+    } finally {
+      await vscode.workspace.fs.delete(workspaceUri(copy), { recursive: true });
+    }
+  });
+
 });

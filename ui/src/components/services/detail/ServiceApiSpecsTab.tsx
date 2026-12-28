@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom";
+import { apiGroupsPath, apiVersionsPath } from "../../../misc/service-path";
 import React, { useEffect, useState, useMemo, useRef } from "react";
 import { Flex, Spin, Button } from "antd";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
@@ -14,7 +16,7 @@ import { getActionsColumn } from "../ServicesTreeTable";
 import { message } from "../../../misc/antd-app.ts";
 import { isVsCode } from "../../../api/rest/vscodeExtensionApi.ts";
 import { downloadFile } from "../../../misc/download-utils";
-import { invalidateServiceCache, prepareFile } from "../utils.tsx";
+import { prepareFile } from "../utils.tsx";
 import { AddSpecificationModal } from "../modals/AddSpecificationModal";
 import { useModalsContext } from "../../../Modals";
 import { useAsyncRequest } from "../useAsyncRequest";
@@ -118,12 +120,7 @@ const specificationModelDefaultVisibleKeys = () => [
   "url",
 ];
 
-const operationAllColumnKeys = () => [
-  "name",
-  "method",
-  "url",
-  "usedBy",
-];
+const operationAllColumnKeys = () => ["name", "method", "url", "usedBy"];
 
 const buildOperationDefaultVisibleKeys = () => [
   "name",
@@ -138,11 +135,7 @@ const getGroupActions =
     setExpandedRowKeys: (keys: string[]) => void,
     refreshGroups: () => Promise<void>,
     notify: ReturnType<typeof useNotificationService>,
-    showModal: (modal: { component: React.ReactNode }) => void,
-    systemId: string,
-    isImplementedService: boolean,
-    loadModels: (systemId: string, groupId: string) => Promise<void>,
-    loadGroups: (systemId: string) => Promise<void>,
+    addVersion: (groupId: string) => void,
   ) =>
   (record: ServiceEntity): ActionConfig<ServiceEntity>[] => {
     if (isSpecification(record)) return [];
@@ -161,24 +154,9 @@ const getGroupActions =
       },
       {
         key: "add",
-        label: "Add Specification",
+        label: "Add API Version",
         require: { specificationGroup: ["create"] },
-        onClick: () => {
-          showModal({
-            component: (
-              <AddSpecificationModal
-                systemId={systemId}
-                specificationGroupId={group.id}
-                isImplementedService={isImplementedService}
-                onSuccess={() => {
-                  void loadGroups(systemId);
-                  void loadModels(systemId, group.id);
-                  invalidateServiceCache(systemId);
-                }}
-              />
-            ),
-          });
-        },
+        onClick: () => addVersion(group.id),
       },
       {
         key: "delete",
@@ -188,15 +166,14 @@ const getGroupActions =
           void (async () => {
             try {
               await api.deleteSpecificationGroup(group.id);
-              message.success("Specification group deleted");
+              message.success("API group deleted");
               await refreshGroups();
             } catch (e) {
               notify.requestFailed("Delete failed", e);
             }
           })(),
         confirm: {
-          title:
-            "Are you sure you want to permanently delete this specification group?",
+          title: "Are you sure you want to permanently delete this API group?",
           okText: "Delete",
           cancelText: "Cancel",
         },
@@ -237,14 +214,14 @@ const getSpecActions =
               onClick: async () => {
                 try {
                   await api.deleteSpecificationModel(spec.id);
-                  message.success("Specification deleted");
+                  message.success("API version deleted");
                   await refreshModels();
                 } catch (e) {
                   notify.requestFailed("Delete failed", e);
                 }
               },
               confirm: {
-                title: "Delete this specification?",
+                title: "Delete this API version?",
                 okText: "Delete",
                 cancelText: "Cancel",
               },
@@ -260,14 +237,14 @@ const getSpecActions =
               onClick: async () => {
                 try {
                   await api.deprecateModel(spec.id);
-                  message.success("Specification deprecated");
+                  message.success("API version deprecated");
                   await refreshModels();
                 } catch (e) {
                   notify.requestFailed("Deprecate failed", e);
                 }
               },
               confirm: {
-                title: "Deprecate this specification?",
+                title: "Deprecate this API version?",
                 okText: "Deprecate",
                 cancelText: "Cancel",
               },
@@ -287,27 +264,39 @@ async function handleExportSpecifications(
   selected: Specification[],
   notify: ReturnType<typeof useNotificationService>,
 ) {
-  return (async () => {
-    if (!selected.length) {
-      message.info("There are no selected specifications");
-      return;
-    }
-    try {
-      const ids = selected.map((s) => s.id);
-      const groupIds = Array.from(
-        new Set(selected.map((s) => s.specificationGroupId).filter(Boolean)),
-      );
-      const file = await api.exportSpecifications(ids, groupIds);
-      downloadFile(file.name ? file : prepareFile(file));
-    } catch (e) {
-      notify.requestFailed("Export error", e);
-    }
-  })();
+  if (!selected.length) {
+    message.info("There are no selected API versions yet");
+    return;
+  }
+  try {
+    const ids = selected.map((s) => s.id);
+    const groupIds = Array.from(
+      new Set(selected.map((s) => s.specificationGroupId).filter(Boolean)),
+    );
+    const file = await api.exportSpecifications(ids, groupIds);
+    downloadFile(file.name ? file : prepareFile(file));
+  } catch (e) {
+    notify.requestFailed("Export error", e);
+  }
 }
 
 type TableType = "groups" | "specs" | "operations";
 
-export const ServiceApiSpecsTab: React.FC = () => {
+const fetchGroups = (systemId: string) => api.getApiSpecifications(systemId);
+const fetchModels = (systemId: string, groupId: string) =>
+  api.getSpecificationModel(systemId, groupId);
+
+interface ApiTabProps {
+  onImport?: () => void;
+  onGroupName?: (name: string | null) => void;
+  onVersionName?: (name: string | null) => void;
+}
+
+export const ServiceApiSpecsTab: React.FC<ApiTabProps> = ({
+  onImport,
+  onGroupName,
+  onVersionName,
+}) => {
   const navigate = useNavigate();
   const location = useLocation();
   const { systemId, groupId, specId } = useParams<{
@@ -316,7 +305,7 @@ export const ServiceApiSpecsTab: React.FC = () => {
     specId?: string;
   }>();
 
-  const [operations, setOperations] = useState<ServiceEntity[]>([]);
+  const [searchResults, setSearchResults] = useState<SystemOperation[]>([]);
   const [operationsSearch, setOperationsSearch] = useState("");
   const [operationsSearchSpecId, setOperationsSearchSpecId] = useState(specId);
   const [operationsLoading, setOperationsLoading] = useState(false);
@@ -341,7 +330,7 @@ export const ServiceApiSpecsTab: React.FC = () => {
   const isApiSpecsActive = location.pathname.includes("/specificationGroups");
   const isImplementedService =
     system?.type === IntegrationSystemType.IMPLEMENTED;
-  const toolbarSignatureRef = useRef<string>("");
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
 
   const serviceSpecColumnsKeys = specificationGroupAllColumnKeys();
   const serviceSpecDefaultVisibleKeys = specificationGroupDefaultVisibleKeys();
@@ -356,77 +345,68 @@ export const ServiceApiSpecsTab: React.FC = () => {
     error: errorGroups,
     execute: loadGroups,
     value: serviceSpecData,
-  } = useAsyncRequest(
-    async (id: string) => {
-      return await api.getApiSpecifications(id);
-    },
-    { initialValue: [] },
-  );
+  } = useAsyncRequest(fetchGroups, { initialValue: [] });
 
   const {
     error: errorModels,
     execute: loadModels,
-    value: models,
-  } = useAsyncRequest(
-    async (systemId: string, groupId: string) => {
-      return await api.getSpecificationModel(systemId, groupId);
-    },
-    { initialValue: [] },
-  );
+    value: catalogModels,
+  } = useAsyncRequest(fetchModels, { initialValue: [] });
 
+  const groupsFor = useRef<string | undefined>(undefined);
+  const showingGroups = !groupId;
   useEffect(() => {
-    if (!systemId) return;
+    if (!systemId || (!showingGroups && groupsFor.current === systemId)) return;
+    groupsFor.current = systemId;
     void loadGroups(systemId);
-  }, [systemId]);
+  }, [systemId, showingGroups, loadGroups]);
 
   useEffect(() => {
-    if (!systemId || !groupId) return;
+    if (isVsCode || !systemId || !groupId) return;
     void loadModels(systemId, groupId);
-  }, [systemId, groupId]);
+  }, [systemId, groupId, loadModels]);
 
-  const baseOperations = useMemo<SystemOperation[]>(
-    () => (models ?? []).find((model) => model.id === specId)?.operations ?? [],
-    [specId, models],
-  );
+  const group = serviceSpecData?.find((group) => group.id === groupId);
+  const groupName = group?.name;
+  const models = isVsCode ? group?.specifications : catalogModels;
+  const refreshModels = async () => {
+    if (!systemId || !groupId) return;
+    if (isVsCode) await loadGroups(systemId);
+    else await loadModels(systemId, groupId);
+  };
+  const version = models?.find((model) => model.id === specId);
+  useEffect(() => {
+    onGroupName?.(groupName ?? null);
+  }, [groupName, onGroupName]);
+  useEffect(() => {
+    onVersionName?.(version?.name ?? null);
+  }, [version?.name, onVersionName]);
 
   const operationsSearchTerm = operationsSearch.trim();
+  const searchOnServer = !!specId && !!operationsSearchTerm && !isVsCode;
+  const operations = useMemo(() => {
+    const all = version?.operations ?? [];
+    if (!operationsSearchTerm) return all;
+    if (searchOnServer) return searchResults;
+    return all.filter((operation) =>
+      operationMatchesSearch(operation, operationsSearchTerm),
+    );
+  }, [version, operationsSearchTerm, searchOnServer, searchResults]);
 
   useEffect(() => {
-    if (!specId) {
-      setOperations([]);
-      setOperationsLoading(false);
-      return;
-    }
-    if (!operationsSearchTerm) {
-      setOperations(baseOperations);
-      setOperationsLoading(false);
-      return;
-    }
-    if (isVsCode) {
-      setOperations(
-        baseOperations.filter((operation) =>
-          operationMatchesSearch(operation, operationsSearchTerm),
-        ),
-      );
-      setOperationsLoading(false);
-    }
-  }, [specId, operationsSearchTerm, baseOperations]);
-
-  useEffect(() => {
-    if (!specId || !operationsSearchTerm || isVsCode) return;
-
+    if (!specId || !searchOnServer) return;
     let cancelled = false;
     setOperationsLoading(true);
     api
       .getOperations(specId, { count: 0, searchFilter: operationsSearchTerm })
       .then((loaded) => {
         if (!cancelled) {
-          setOperations(loaded);
+          setSearchResults(loaded);
         }
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setOperations([]);
+          setSearchResults([]);
           notifyRef.current.requestFailed("Failed to load operations", error);
         }
       })
@@ -439,7 +419,26 @@ export const ServiceApiSpecsTab: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [specId, operationsSearchTerm]);
+  }, [specId, operationsSearchTerm, searchOnServer]);
+
+  const openImport = (targetGroup?: string) => {
+    if (!systemId) return;
+    showModal({
+      component: (
+        <AddSpecificationModal
+          systemId={systemId}
+          groupMode={!targetGroup}
+          specificationGroupId={targetGroup}
+          isImplementedService={isImplementedService}
+          onSuccess={() => {
+            onImport?.();
+            void loadGroups(systemId);
+            if (!isVsCode && groupId) void loadModels(systemId, groupId);
+          }}
+        />
+      ),
+    });
+  };
 
   const serviceGroupsTable = useServicesTreeTable<ServiceEntity>({
     dataSource: (serviceSpecData ?? []).map((spec) => {
@@ -468,15 +467,7 @@ export const ServiceApiSpecsTab: React.FC = () => {
           await loadGroups(systemId!);
         },
         notify,
-        showModal,
-        systemId!,
-        isImplementedService,
-        async (systemId: string, groupId: string) => {
-          await loadModels(systemId, groupId);
-        },
-        async (systemId: string) => {
-          await loadGroups(systemId);
-        },
+        openImport,
       ),
     ),
     onUpdateLabels: async (record, labels) => {
@@ -516,7 +507,7 @@ export const ServiceApiSpecsTab: React.FC = () => {
         expandedSpecs,
         setExpandedSpecs,
         async () => {
-          await loadModels(systemId!, groupId!);
+          await refreshModels();
         },
         notify,
       ),
@@ -536,7 +527,7 @@ export const ServiceApiSpecsTab: React.FC = () => {
           ...record,
           labels: labels.map((name) => ({ name, technical: false })),
         });
-        await loadModels(systemId, groupId);
+        await refreshModels();
       }
     },
     urlColumnTitle: endpointColumnTitleForProtocol(system?.protocol),
@@ -549,7 +540,7 @@ export const ServiceApiSpecsTab: React.FC = () => {
     allColumns: operationColumnKeys,
     storageKey: STORAGE_KEY + "_operations",
     defaultVisibleKeys: operationVisibleKeys,
-    loading: operationsLoading,
+    loading: searchOnServer && operationsLoading,
     urlColumnTitle: endpointColumnTitleForProtocol(system?.protocol),
   });
 
@@ -559,319 +550,179 @@ export const ServiceApiSpecsTab: React.FC = () => {
     return "groups";
   }, [groupId, specId]);
 
-  const goToTable = async (
-    type: TableType,
-    options?: { groupId?: string; specId?: string },
-  ) => {
-    switch (type) {
-      case "groups":
-        if (!systemId) return;
-        await loadGroups(systemId);
-        void navigate(`/services/systems/${systemId}/specificationGroups`);
-        break;
-      case "specs":
-        if (options?.groupId && systemId) {
-          await loadModels(systemId, options.groupId);
-          void navigate(
-            `/services/systems/${systemId}/specificationGroups/${options.groupId}/specifications`,
-          );
-        }
-        break;
-      case "operations":
-        if (options?.groupId && options?.specId && systemId) {
-          void navigate(
-            `/services/systems/${systemId}/specificationGroups/${options.groupId}/specifications/${options.specId}`,
-          );
-        }
-        break;
-      default:
-        break;
-    }
-  };
-
   const css = styles as Record<string, string>;
 
-  const onImportSpecGroupClick = () => {
-    showModal({
-      component: (
-        <AddSpecificationModal
-          systemId={systemId}
-          groupMode={true}
-          isImplementedService={isImplementedService}
-          onSuccess={() => {
-            if (!systemId) return;
-            void loadGroups(systemId);
-            invalidateServiceCache(systemId);
-          }}
-        />
-      ),
-    });
-  };
+  useEffect(() => {
+    if (!setToolbar || !isApiSpecsActive) return;
+    setToolbar("api-specs", <div ref={setToolbarHost} />);
+    return () => setToolbar("api-specs", null);
+  }, [setToolbar, isApiSpecsActive]);
 
-  const onImportSpecClick = () => {
-    showModal({
-      component: (
-        <AddSpecificationModal
-          systemId={systemId}
-          specificationGroupId={groupId}
-          isImplementedService={isImplementedService}
-          onSuccess={() => {
-            if (!systemId || !groupId) return;
-            void loadGroups(systemId);
-            void loadModels(systemId, groupId);
-            invalidateServiceCache(systemId);
-          }}
-        />
-      ),
-    });
-  };
-
-  const toolbarContent = useMemo(
-    () => (
-      <>
-        <div className={css.serviceApiSpecsTabHeaderLeft}>
-          {currentTable === "operations" && (
-            <Button
-              onClick={() => {
-                void goToTable("specs", { groupId });
-              }}
-            >
-              To Specifications
-            </Button>
-          )}
-          {currentTable === "specs" && (
-            <Button
-              onClick={() => {
-                void goToTable("groups");
-              }}
-            >
-              To Specification Groups
-            </Button>
-          )}
-        </div>
-        <div
-          className={css.serviceApiSpecsTabHeaderRight}
-          style={{ marginLeft: "auto" }}
-        >
-          <span
-            data-testid="api-specs-groups-toolbar"
-            className={
-              currentTable === "groups"
-                ? css.serviceApiSpecsTabFilterGroup
-                : css.serviceApiSpecsTabFilterNone
-            }
+  const toolbarContent = (
+    <Flex align="center" gap={8} style={{ flexWrap: "wrap" }}>
+      <div className={css.serviceApiSpecsTabHeaderLeft}>
+        {currentTable === "operations" && (
+          <Button
+            onClick={() => {
+              if (systemId && groupId)
+                void navigate(apiVersionsPath(systemId, groupId));
+            }}
           >
-            <Flex vertical={false} gap={4}>
-              {serviceGroupsTable.FilterButton()}
-              {!isVsCode && (
-                <ProtectedButton
-                  require={{ service: ["export"] }}
-                  tooltipProps={{
-                    title: "Export service",
-                    placement: "bottom",
-                  }}
-                  buttonProps={{
-                    iconName: "cloudDownload",
-                    onClick: () => {
-                      void (async () => {
-                        if (!systemId) return;
-                        try {
-                          const file = await api.exportServices([systemId], []);
-                          downloadFile(prepareFile(file));
-                        } catch (e) {
-                          notify.requestFailed("Export error", e);
-                        }
-                      })();
-                    },
-                  }}
-                />
-              )}
+            To API Versions
+          </Button>
+        )}
+        {currentTable === "specs" && (
+          <Button
+            onClick={() => {
+              if (systemId) void navigate(apiGroupsPath(systemId));
+            }}
+          >
+            To API Groups
+          </Button>
+        )}
+      </div>
+      <div
+        className={css.serviceApiSpecsTabHeaderRight}
+        style={{ marginLeft: "auto" }}
+      >
+        <span
+          data-testid="api-specs-groups-toolbar"
+          className={
+            currentTable === "groups"
+              ? css.serviceApiSpecsTabFilterGroup
+              : css.serviceApiSpecsTabFilterNone
+          }
+        >
+          <Flex vertical={false} gap={4}>
+            {serviceGroupsTable.FilterButton()}
+            {!isVsCode && (
               <ProtectedButton
-                require={{ specificationGroup: ["import"] }}
-                tooltipProps={{}}
+                require={{ service: ["export"] }}
+                tooltipProps={{
+                  title: "Export service",
+                  placement: "bottom",
+                }}
                 buttonProps={{
-                  "data-testid": "api-specs-add-group",
-                  type: "primary",
-                  children: "Add Specification Group",
-                  onClick: onImportSpecGroupClick,
+                  iconName: "cloudDownload",
+                  onClick: () => {
+                    void (async () => {
+                      if (!systemId) return;
+                      try {
+                        const file = await api.exportServices([systemId], []);
+                        downloadFile(prepareFile(file));
+                      } catch (e) {
+                        notify.requestFailed("Export error", e);
+                      }
+                    })();
+                  },
                 }}
               />
-            </Flex>
-          </span>
-          <span
-            data-testid="api-specs-specifications-toolbar"
-            className={
-              currentTable === "specs"
-                ? css.serviceApiSpecsTabFilterGroup
-                : css.serviceApiSpecsTabFilterNone
-            }
-          >
-            <Flex vertical={false} gap={4}>
-              {!isVsCode && (
-                <ProtectedButton
-                  require={{ specification: ["export"] }}
-                  tooltipProps={{
-                    title: "Export selected specifications",
-                    placement: "bottom",
-                  }}
-                  buttonProps={{
-                    iconName: "cloudDownload",
-                    onClick: () => {
-                      void (async () => {
-                        if (selectedSpecRowKeys.length === 0) {
-                          message.info(
-                            "There are no selected specifications yet",
-                          );
+            )}
+            <ProtectedButton
+              require={{ specificationGroup: ["import"] }}
+              tooltipProps={{}}
+              buttonProps={{
+                "data-testid": "api-specs-add-group",
+                type: "primary",
+                children: "Add API Group",
+                onClick: () => openImport(),
+              }}
+            />
+          </Flex>
+        </span>
+        <span
+          data-testid="api-specs-specifications-toolbar"
+          className={
+            currentTable === "specs"
+              ? css.serviceApiSpecsTabFilterGroup
+              : css.serviceApiSpecsTabFilterNone
+          }
+        >
+          <Flex vertical={false} gap={4}>
+            {!isVsCode && (
+              <ProtectedButton
+                require={{ specification: ["export"] }}
+                tooltipProps={{
+                  title: "Export selected API versions",
+                  placement: "bottom",
+                }}
+                buttonProps={{
+                  iconName: "cloudDownload",
+                  onClick: () => {
+                    const selected = (models ?? []).filter((model) =>
+                      selectedSpecRowKeys.includes(model.id),
+                    );
+                    void handleExportSpecifications(selected, notify);
+                  },
+                }}
+              />
+            )}
+            {modelsTable.FilterButton()}
+            <ProtectedButton
+              require={{ specification: ["import"] }}
+              tooltipProps={{}}
+              buttonProps={{
+                "data-testid": "api-specs-add-specification",
+                type: "primary",
+                children: "Add API Version",
+                onClick: () => openImport(groupId),
+              }}
+            />
+          </Flex>
+        </span>
+        <span
+          className={
+            currentTable === "operations"
+              ? css.serviceApiSpecsTabFilterGroup
+              : css.serviceApiSpecsTabFilterNone
+          }
+        >
+          <Flex vertical={false} gap={4}>
+            <span data-testid="api-specs-operations-search">
+              <OperationsSearch
+                key={specId ?? ""}
+                onSearch={setOperationsSearch}
+              />
+            </span>
+            {!isVsCode && (
+              <ProtectedButton
+                require={{ specification: ["export"] }}
+                tooltipProps={{
+                  title: "Export API version",
+                  placement: "bottom",
+                }}
+                buttonProps={{
+                  iconName: "cloudDownload",
+                  onClick: () => {
+                    void (async () => {
+                      try {
+                        if (!version || !specId) {
+                          message.info("No model to export");
                           return;
                         }
-                        const selected = (models ?? []).filter((m) =>
-                          selectedSpecRowKeys.includes(m.id),
+                        const file = await api.exportSpecifications(
+                          [specId],
+                          [],
                         );
-                        await handleExportSpecifications(selected, notify);
-                      })();
-                    },
-                  }}
-                />
-              )}
-              {modelsTable.FilterButton()}
-              <ProtectedButton
-                require={{ specification: ["import"] }}
-                tooltipProps={{}}
-                buttonProps={{
-                  "data-testid": "api-specs-add-specification",
-                  type: "primary",
-                  children: "Add Specification",
-                  onClick: onImportSpecClick,
+                        downloadFile(file.name ? file : prepareFile(file));
+                      } catch (e) {
+                        notify.requestFailed("Export error", e);
+                      }
+                    })();
+                  },
                 }}
               />
-            </Flex>
-          </span>
-          <span
-            className={
-              currentTable === "operations"
-                ? css.serviceApiSpecsTabFilterGroup
-                : css.serviceApiSpecsTabFilterNone
-            }
-          >
-            <Flex vertical={false} gap={4}>
-              <span data-testid="api-specs-operations-search">
-                <OperationsSearch
-                  key={specId ?? ""}
-                  onSearch={setOperationsSearch}
-                />
-              </span>
-              {!isVsCode && (
-                <ProtectedButton
-                  require={{ specification: ["export"] }}
-                  tooltipProps={{
-                    title: "Export specification",
-                    placement: "bottom",
-                  }}
-                  buttonProps={{
-                    iconName: "cloudDownload",
-                    onClick: () => {
-                      void (async () => {
-                        try {
-                          if (!specId) {
-                            message.info("No model to export");
-                            return;
-                          }
-                          const model = (models ?? []).find(
-                            (m) => m.id === specId,
-                          );
-                          if (!model) {
-                            message.info("No model to export");
-                            return;
-                          }
-                          const file = await api.exportSpecifications(
-                            [specId],
-                            [],
-                          );
-                          downloadFile(file.name ? file : prepareFile(file));
-                        } catch (e) {
-                          notify.requestFailed("Export error", e);
-                        }
-                      })();
-                    },
-                  }}
-                />
-              )}
-              {operationsTable.FilterButton()}
-            </Flex>
-          </span>
-        </div>
-      </>
-    ),
-    [
-      currentTable,
-      groupId,
-      systemId,
-      specId,
-      models,
-      selectedSpecRowKeys,
-      goToTable,
-      onImportSpecGroupClick,
-      onImportSpecClick,
-      serviceGroupsTable,
-      modelsTable,
-      operationsTable,
-      notify,
-      css,
-    ],
+            )}
+            {operationsTable.FilterButton()}
+          </Flex>
+        </span>
+      </div>
+    </Flex>
   );
-
-  useEffect(() => {
-    if (!setToolbar) return;
-    if (!isApiSpecsActive) {
-      toolbarSignatureRef.current = "";
-      setToolbar("api-specs", null);
-      return;
-    }
-
-    const signature = [
-      currentTable,
-      groupId ?? "",
-      specId ?? "",
-      systemId ?? "",
-      String(selectedSpecRowKeys.length),
-      String(models?.length ?? 0),
-      String(isImplementedService),
-    ].join("|");
-
-    if (toolbarSignatureRef.current === signature) {
-      return;
-    }
-
-    toolbarSignatureRef.current = signature;
-    setToolbar(
-      "api-specs",
-      <Flex align="center" gap={8} style={{ flexWrap: "wrap" }}>
-        {toolbarContent}
-      </Flex>,
-    );
-  }, [
-    setToolbar,
-    isApiSpecsActive,
-    currentTable,
-    groupId,
-    specId,
-    systemId,
-    selectedSpecRowKeys.length,
-    models?.length,
-    isImplementedService,
-    toolbarContent,
-  ]);
-
-  useEffect(() => {
-    return () => {
-      if (!setToolbar) return;
-      toolbarSignatureRef.current = "";
-      setToolbar("api-specs", null);
-    };
-  }, [setToolbar]);
 
   return (
     <Flex vertical>
+      {toolbarHost && createPortal(toolbarContent, toolbarHost)}
       {loadingGroups && <Spin className={css.serviceApiSpecsTabSpin} />}
       {errorGroups && (
         <div className={css.serviceApiSpecsTabError}>Error: {errorGroups}</div>

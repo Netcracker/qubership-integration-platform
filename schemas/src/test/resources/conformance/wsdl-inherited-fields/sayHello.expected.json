@@ -1,0 +1,33 @@
+{
+  "operationId": "sayHello",
+  "method": "POST",
+  "path": "",
+  "typed": {
+    "type": "wsdl",
+    "protocol": "SOAP",
+    "binding": "HelloBinding"
+  },
+  "schemaExamples": {
+    "mediaType": "application/xml",
+    "accepted": [
+      {
+        "SayHelloRequest": {
+          "account": "A",
+          "quantity": 1
+        }
+      }
+    ],
+    "rejected": [
+      {
+        "SayHelloRequest": {
+          "quantity": 1
+        }
+      },
+      {
+        "SayHelloRequest": {
+          "account": "A"
+        }
+      }
+    ]
+  }
+}

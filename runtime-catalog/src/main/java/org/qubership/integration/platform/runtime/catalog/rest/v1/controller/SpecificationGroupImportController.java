@@ -24,10 +24,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.SchemaProperty;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
-import org.qubership.integration.platform.runtime.catalog.persistence.configs.entity.system.SpecificationGroup;
 import org.qubership.integration.platform.runtime.catalog.rest.v1.dto.system.ImportSpecificationDTO;
-import org.qubership.integration.platform.runtime.catalog.service.SpecificationGroupService;
 import org.qubership.integration.platform.runtime.catalog.service.exportimport.SpecificationImportService;
+import org.qubership.integration.platform.runtime.catalog.service.exportimport.SpecificationImportService.GroupImport;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -41,15 +40,10 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 @RequestMapping({"/v1/specificationGroups/import", "/api/v1/cip/systems-catalog/specificationGroups/import"})
 @Tag(name = "specification-group-import-controller", description = "Specification Group Import Controller")
 public class SpecificationGroupImportController {
-    private final SpecificationGroupService specificationGroupService;
     private final SpecificationImportService specificationImportService;
 
     @Autowired
-    public SpecificationGroupImportController(
-            SpecificationGroupService specificationGroupService,
-            SpecificationImportService specificationImportService
-    ) {
-        this.specificationGroupService = specificationGroupService;
+    public SpecificationGroupImportController(SpecificationImportService specificationImportService) {
         this.specificationImportService = specificationImportService;
     }
 
@@ -65,15 +59,13 @@ public class SpecificationGroupImportController {
             @RequestParam(required = false) @Parameter(description = "Specification protocol") String protocol,
             @RequestParam @Parameter(hidden = true) MultipartFile[] files
     ) {
-        SpecificationGroup specificationGroup = specificationGroupService.createAndSaveSpecificationGroup(
-                systemId, specificationName, protocol, files);
-        String importId = specificationImportService.importSpecification(specificationGroup.getId(), files, true);
-        ImportSpecificationDTO responseDTO = new ImportSpecificationDTO(importId, false);
-        responseDTO.setSpecificationGroupId(specificationGroup.getId());
+        GroupImport result = specificationImportService.importSpecificationGroup(systemId, specificationName, protocol, files);
+        ImportSpecificationDTO responseDTO = new ImportSpecificationDTO(result.importId(), false);
+        responseDTO.setSpecificationGroupId(result.groupId());
 
         return ResponseEntity.accepted().location(ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{importId}")
-                .buildAndExpand(responseDTO.getId())
+                .buildAndExpand(result.importId())
                 .toUri()).body(responseDTO);
     }
 }

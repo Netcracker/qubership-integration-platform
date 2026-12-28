@@ -28,24 +28,38 @@
  * OpenAPI and AsyncAPI. Each tree's files are written and byte-compared by the Jest cases in
  * `vscode-extension/tests/web/import/`, not by the extension's integration suite, whose
  * `require.context` over `golden/` is non-recursive and never loads them. Each tree is the state of
- * a service folder after an import, so it carries the service document, the specification group,
- * the specification, and the source files under `resources/source-<specificationId>/`. Each import
+ * a service folder after an import, so it carries the service document, the API group,
+ * the API, and the source files under `resources/source-<specificationId>/`. Each import
  * case of this spec walks one tree into `services/<serviceId>/` and imports it, so their ids come
  * from the service document inside the tree rather than from a file name.
  *
  * Every golden carries fixed ids, so each case deletes whatever holds its id before importing, and
  * two suite runs against one stack import the same entities. The top-level goldens are addressed by
  * the ids in their file names; an `import/` tree is addressed by the id in its service document.
+ *
+ * Shown failing: limiting `ServiceSerializer` to one exported API link made the mixed project's
+ * group YAML differ from the VS Code workspace.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
 import type { APIResponse } from "@playwright/test";
+import { currentMigrationVersions, floorKey } from "../../fixtures/archives/frozen.js";
 import type { Catalog } from "../../support/catalog.js";
+import { importChainArchive } from "../../support/chain-import.js";
 import { test, expect } from "../../support/fixtures.js";
+import { tokenized } from "../../support/run.js";
 import { leftBehind } from "../../support/teardown.js";
 import { expectImportedServices } from "../../support/service-import.js";
+import {
+  EXPORTED_API_CHAIN_ID,
+  EXPORTED_API_SERVICE_CALL,
+  EXPORTED_API_SERVICE_ID,
+  fixture,
+  fixturePath,
+  serviceFile,
+} from "../../support/vscode-workspace.js";
 import { archiveOf, entryNames, entryText, zipOf } from "../../support/zip.js";
 
 const EXTENSION = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../vscode-extension/src/web/test");
@@ -262,18 +276,19 @@ test.describe("extension output", { tag: ["@catalog"] }, () => {
   interface GoldenDocument<Content> {
     id: string;
     name: string;
+    $schema: string;
     content: Content;
   }
 
   interface GoldenService {
-    integrationSystemType: string;
-    environments: Array<{ id: string; name: string; address: string }>;
+    integrationSystemType?: string;
+    environments?: Array<{ id: string; name: string; address: string }>;
   }
 
-  interface GoldenSpecification {
+  interface GoldenApi {
     version: string;
-    operations: Array<{ id: string; name: string; method: string }>;
-    specificationSources: Array<{ name: string; fileName: string }>;
+    operations: Array<{ id: string; name: string }>;
+    specifications: Array<{ filePath: string; isRoot: boolean }>;
   }
 
   /** One protocol's golden import: the files the extension wrote into a service folder. */
@@ -284,18 +299,9 @@ test.describe("extension output", { tag: ["@catalog"] }, () => {
     entries: string[];
     service: GoldenDocument<GoldenService>;
     group: GoldenDocument<unknown>;
-    specification: GoldenDocument<GoldenSpecification>;
+    api: GoldenDocument<GoldenApi>;
   }
 
-  /**
-   * One golden tree, read at module scope: `npx playwright test --list` therefore exercises the walk
-   * and the three yaml reads without a stack.
-   *
-   * The tree must hold exactly one service, one specification-group and one specification document,
-   * which is what an import of one file into one new group writes. A tree that gains a second
-   * specification fails the whole file's collection rather than one case, so split it into a
-   * directory of its own or give this function the second document.
-   */
   function importGolden(protocol: string): ImportGolden {
     const directory = path.join(IMPORT_GOLDEN, protocol);
     const entries = filesUnder(directory);
@@ -310,39 +316,15 @@ test.describe("extension output", { tag: ["@catalog"] }, () => {
       serviceId: service.id,
       entries,
       service,
-      group: read(".specification-group.cip.yaml"),
-      specification: read<GoldenSpecification>(".specification.cip.yaml"),
+      group: read(".api-group.cip.yaml"),
+      api: read<GoldenApi>(".api.cip.yaml"),
     };
   }
 
   const IMPORTED = ["soap", "grpc", "graphql", "openapi", "asyncapi"].map(importGolden);
 
-  /**
-   * Each case reads what it expects out of the golden documents rather than out of a list copied
-   * beside them, so a regenerated golden moves this spec with the extension's own suite.
-   *
-   * The cases first ran in CI run 39296968849, and four of the five trees imported as asserted. Until
-   * #1157 the gRPC tree answered 207: the grpc-java plugin annotates the stub it generates with
-   * `javax.annotation.Generated`, and the catalog compiled it against a classpath without that class.
-   *
-   * The export is read for the archive layout and the source bytes, and not compared document by
-   * document against the golden. The extension writes `extendedProtocol` and `specification` into a
-   * service document, and `IntegrationSystemContentDto` declares neither, so the export cannot carry
-   * them back; `@JsonInclude(NON_EMPTY)` on that class and on `SystemModelContentDto` drops
-   * `description: ""`, `labels: []`, and GraphQL's `activeEnvironmentId: ""` as well. The stronger
-   * comparison the chain case above makes would therefore fail on a format difference rather than on
-   * anything either side got wrong.
-   *
-   * The generated request and response schemas, which are the bulk of each golden specification, are
-   * left out for the same reason and are pinned byte for byte at level 1 instead
-   * (`vscode-extension/tests/web/import/`). `GET /v1/operations/{id}/info` answers draft-07 documents
-   * the catalog derived, with a `$schema` and an `$id` the source never had, so an equality against
-   * the golden would assert the catalog's own derivation. Once these cases have run, a reader who
-   * wants the schemas here has `Catalog.operationInfo` and the `specification` fragment on
-   * `GET /v1/operations/{id}`, which is what the extension wrote.
-   */
   for (const golden of IMPORTED) {
-    test(`an imported ${golden.protocol} specification imports into the catalog`, async ({ catalog }) => {
+    test(`an imported ${golden.protocol} specification imports into the catalog`, async ({ catalog, run }) => {
       const archive = await zipOf(
         golden.entries.map((entry) => [
           `services/${golden.serviceId}/${entry}`,
@@ -350,6 +332,7 @@ test.describe("extension output", { tag: ["@catalog"] }, () => {
         ]),
       );
       const location = `/v1/systems/${golden.serviceId}`;
+      let sourceServiceId: string | undefined;
       try {
         await removeIfPresent(catalog, location, () => catalog.deleteSystem(golden.serviceId));
 
@@ -364,7 +347,7 @@ test.describe("extension output", { tag: ["@catalog"] }, () => {
         const system = await catalog.getSystem(golden.serviceId);
         expect({ name: system.name, type: system.type }, `the service ${golden.serviceId}`).toEqual({
           name: golden.service.name,
-          type: golden.service.content.integrationSystemType,
+          type: golden.service.content.integrationSystemType ?? golden.service.$schema.split("/").at(-1)?.replace("-service", "").toUpperCase(),
         });
 
         const groups = await catalog.listSpecificationGroups(golden.serviceId);
@@ -374,33 +357,56 @@ test.describe("extension output", { tag: ["@catalog"] }, () => {
         ).toEqual([{ id: golden.group.id, name: golden.group.name }]);
 
         const models = await catalog.listModels(golden.group.id);
-        expect(models.map((each) => each.id), `the specifications of ${golden.group.id}`).toEqual([golden.specification.id]);
+        expect(models.map((each) => each.id), `the specifications of ${golden.group.id}`).toEqual([golden.api.id]);
 
         // `type` and `format` come back absent: the extension writes neither into the specification
         // document, and `SystemModelBaseDTO` declares neither.
         const model = models[0] as unknown as Record<string, unknown>;
         expect(
           { name: model.name, version: model.version, type: model.type, format: model.format },
-          `the specification ${golden.specification.id}`,
+          `the specification ${golden.api.id}`,
         ).toEqual({
-          name: golden.specification.name,
-          version: golden.specification.content.version,
+          name: golden.api.name,
+          version: golden.api.content.version,
           type: undefined,
           format: undefined,
         });
 
-        // Name and method per operation. The golden's `path` is left out: SOAP writes the empty
-        // string there, and whether the catalog stores an empty string or a null is another subject.
         const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
-        const operations = await catalog.listOperations(golden.specification.id);
-        expect(
-          operations.map((operation) => ({ id: operation.id, name: operation.name, method: operation.method })).sort(byId),
-          `the operations of ${golden.specification.id}`,
-        ).toEqual(
-          golden.specification.content.operations
-            .map((operation) => ({ id: operation.id, name: operation.name, method: operation.method }))
-            .sort(byId),
+        const operations = await catalog.listOperations(golden.api.id);
+        expect(operations.map(({ id, name }) => ({ id, name })).sort(byId)).toEqual(
+          golden.api.content.operations.map(({ id, name }) => ({ id, name })).sort(byId),
         );
+
+        const sourceService = await catalog.createSystem(tokenized(run, `source-${golden.protocol}`), "EXTERNAL");
+        sourceServiceId = sourceService.id;
+        const readSource = (filePath: string) => fs.readFileSync(path.join(IMPORT_GOLDEN, golden.protocol, "resources", filePath));
+        const sources = golden.api.content.specifications;
+        const rootSource = sources.find(({ isRoot }) => isRoot)!.filePath;
+        const sourceInput = sources.length === 1
+          ? { name: path.basename(rootSource), mimeType: "application/octet-stream", buffer: readSource(rootSource) }
+          : { name: `${golden.protocol}.zip`, mimeType: "application/zip", buffer: await zipOf(
+            sources.map(({ filePath }) => [filePath.split("/").slice(1).join("/"), readSource(filePath).toString("utf8")]),
+          ) };
+        const result = await catalog.awaitSpecificationImport(await catalog.importSpecificationGroup(
+          sourceService.id, tokenized(run, `group-${golden.protocol}`), sourceInput,
+        ));
+        expect(result.specifications.map(({ version }) => version)).toEqual([golden.api.content.version]);
+        const shape = ({ name, method, path }: { name: string; method: string; path: string }) => ({ name, method, path });
+        const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+        expect(operations.map(shape).sort(byName)).toEqual(result.operations.map(shape).sort(byName));
+        for (const operation of operations) {
+          const fromSource = result.operations.find(({ name }) => name === operation.name)!;
+          const sourceInfo = await catalog.operationInfo(fromSource.id);
+          const projectInfo = await catalog.operationInfo(operation.id);
+          expect(projectInfo.requestSchema).toEqual(sourceInfo.requestSchema);
+          expect(projectInfo.responseSchemas).toEqual(sourceInfo.responseSchemas);
+          const { "x-grpc": grpcMetadata, ...specification } = projectInfo.specification ?? {};
+          if (golden.protocol === "grpc") {
+            expect(grpcMetadata).toMatchObject({ methodName: operation.method, servicePath: operation.path });
+          }
+          expect(specification).toEqual(sourceInfo.specification ?? {});
+        }
 
         // SOAP takes its environment from the WSDL's `soap:address`, gRPC from the fallback candidate,
         // and OpenAPI and AsyncAPI from their declared server. GraphQL produces none, so this is an
@@ -410,7 +416,7 @@ test.describe("extension output", { tag: ["@catalog"] }, () => {
           environments.map((environment) => ({ id: environment.id, name: environment.name, address: environment.address })),
           `the environments of the ${golden.protocol} service`,
         ).toEqual(
-          golden.service.content.environments.map((environment) => ({
+          (golden.service.content.environments ?? []).map((environment) => ({
             id: environment.id,
             name: environment.name,
             address: environment.address,
@@ -424,16 +430,113 @@ test.describe("extension output", { tag: ["@catalog"] }, () => {
         expect(await entryNames(exported), `the entries of the export of the ${golden.protocol} service`).toEqual(
           golden.entries.map((entry) => `services/${golden.serviceId}/${entry}`).sort(),
         );
-        for (const source of golden.specification.content.specificationSources) {
-          const entry = `resources/${source.fileName}`;
+        for (const source of golden.api.content.specifications) {
+          const entry = `resources/${source.filePath}`;
           expect(
             await entryText(exported, `services/${golden.serviceId}/${entry}`),
-            `${source.name} as the export of ${golden.specification.id} carries it`,
+            `${source.filePath} in the export of ${golden.api.id}`,
           ).toBe(fs.readFileSync(path.join(IMPORT_GOLDEN, golden.protocol, entry), "utf8"));
         }
       } finally {
+        if (sourceServiceId) await catalog.deleteSystem(sourceServiceId).catch(leftBehind(sourceServiceId));
         await removeIfPresent(catalog, location, () => catalog.deleteSystem(golden.serviceId)).catch(leftBehind(location));
       }
     });
   }
+
+  test("a mixed VS Code project preserves the chain binding", async ({ catalog }) => {
+    const directory = path.join(IMPORT_GOLDEN, "mixed");
+    const serviceId = EXPORTED_API_SERVICE_ID;
+    const chainId = EXPORTED_API_CHAIN_ID;
+    const callerId = EXPORTED_API_SERVICE_CALL;
+    const groupId = "payments";
+    const oldModel = "payments-v1";
+    const newModel = `${serviceId}-Payments-1.1`;
+    const selection = {
+      systemType: "EXTERNAL",
+      integrationSystemId: serviceId,
+      integrationSpecificationGroupId: groupId,
+      integrationSpecificationId: oldModel,
+      integrationOperationId: "get-customer",
+      integrationOperationPath: "/customers",
+      integrationOperationMethod: "GET",
+      integrationOperationProtocolType: "http",
+    };
+    const chain = yaml.dump({
+      id: chainId,
+      $schema: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/chain",
+      name: "Call the first Payments API",
+      content: {
+        elements: [{ id: callerId, type: "service-call", name: "Get customer", properties: selection }],
+        dependencies: [],
+        deployAction: "NONE",
+      },
+    });
+    const chainEntry = [`chains/${chainId}/${chainId}.chain.cip.yaml`, chain] as const;
+    const serviceEntries = filesUnder(directory).map((entry) => [
+      `services/${serviceId}/${entry}`,
+      fs.readFileSync(path.join(directory, entry), "utf8"),
+    ] as const);
+    const removeChain = () => removeIfPresent(catalog, `/v1/chains/${chainId}`, () => catalog.deleteChain(chainId));
+    const removeService = () => removeIfPresent(catalog, `/v1/systems/${serviceId}`, () => catalog.deleteSystem(serviceId));
+
+    async function expectProject() {
+      expect((await catalog.getElement(chainId, callerId)).properties).toMatchObject(selection);
+      expect((await catalog.listModels(groupId)).map(({ id }) => id).sort()).toEqual([oldModel, newModel].sort());
+      expect(await catalog.getOperation("get-customer")).toMatchObject({ name: "get-customer", modelId: oldModel });
+      expect(await catalog.getOperation(`${newModel}-get-customer`)).toMatchObject({ name: "get-customer", modelId: newModel });
+    }
+
+    try {
+      await test.step("Import VS Code files and check the chain binding", async () => {
+        await removeChain();
+        await removeService();
+        await importChainArchive(catalog, await zipOf([...serviceEntries, chainEntry]), chainId);
+        await expectProject();
+      });
+
+      const { apiOutput, chainOutput, exportEntries } = await test.step("Export the two APIs and the chain", async () => {
+        const apiOutput = await catalog.exportSystems([serviceId]);
+        const entries = await entryNames(apiOutput);
+        expect(entries).toContain(`services/${serviceId}/${oldModel}.api.cip.yaml`);
+        expect(entries).toContain(`services/${serviceId}/${newModel}.api.cip.yaml`);
+        const services = await Promise.all(entries.map(async (entry) => [entry, await entryText(apiOutput, entry)] as const));
+        const chainOutput = await catalog.exportChain(chainId);
+        const chains = await Promise.all((await entryNames(chainOutput)).map(async (entry) => [entry, await entryText(chainOutput, entry)] as const));
+        return { apiOutput, chainOutput, exportEntries: [...services, ...chains] };
+      });
+
+      await test.step("Compare the export with the VS Code workspace", () => {
+        const exportedServiceDirectory = path.dirname(fixturePath(serviceFile(serviceId)));
+        const workspaceEntries = filesUnder(exportedServiceDirectory)
+          .map((file) => `services/${serviceId}/${file}`);
+        expect(exportEntries.map(([file]) => file).sort()).toEqual([...workspaceEntries, chainEntry[0]].sort());
+        for (const [file, text] of exportEntries) {
+          const saved = fixture(file);
+          if (file.includes("/resources/")) {
+            expect(text, file).toBe(saved);
+          } else {
+            const expected = yaml.load(saved);
+            if (file === serviceFile(serviceId)) {
+              const service = expected as { content: { migrations: string } };
+              service.content.migrations = floorKey(currentMigrationVersions("service"));
+            }
+            expect(yaml.load(text), file).toEqual(expected);
+          }
+        }
+      });
+
+      await test.step("Reimport the original archives and check the chain binding", async () => {
+        await removeChain();
+        await removeService();
+        await expectImportedServices(await catalog.importArchive("/v1/import/system", apiOutput), [{ id: serviceId }]);
+        await importChainArchive(catalog, chainOutput, chainId);
+        await expectProject();
+      });
+    } finally {
+      await removeChain().catch(leftBehind(`chain ${chainId}`));
+      await removeService().catch(leftBehind(`service ${serviceId}`));
+    }
+  });
+
 });

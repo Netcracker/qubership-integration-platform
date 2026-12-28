@@ -1,0 +1,15 @@
+---
+extends: spectral:oas
+overrides:
+  # Super-linter v8.3.1 validates the 3.2 version field against the OpenAPI 3.0 pattern.
+  - files:
+      - "../../schemas/src/test/resources/conformance/openapi32-same-named-nested-schemas/source.input.yaml#/openapi"
+    rules:
+      oas3-schema: "off"
+  # Spectral 6.15.0 requires items and rejects items: false in OpenAPI 3.1.
+  # These OpenAPI 3.1 tuples allow and forbid extra elements, respectively.
+  - files:
+      - "../../schemas/src/test/resources/conformance/openapi31-tuples/source.input.json#/paths/~1points/post/responses/200/content/application~1json/schema/properties/values"
+      - "../../schemas/src/test/resources/conformance/openapi31-tuples/source.input.json#/components/schemas/Point/items"
+    rules:
+      array-items: "off"

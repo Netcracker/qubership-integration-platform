@@ -13,11 +13,15 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
 
+import static org.qubership.integration.platform.io.model.exportimport.ExportImportConstants.RESOURCES_FOLDER;
 import static org.qubership.integration.platform.maven.plugin.domain.util.FileUtil.isInDirectory;
 import static org.qubership.integration.platform.maven.plugin.domain.util.FileUtil.processFile;
 
@@ -62,12 +66,21 @@ public class IntegrationServiceLoadService {
             return Collections.emptyList();
         }
         try (Stream<Path> paths = Files.walk(directory.toPath())) {
-            return paths
+            List<Path> candidates = paths
                 .filter(path -> !isInDirectory(path, outputDirectory))
                 .filter(Files::isRegularFile)
-                .filter(file -> ServiceFileUtil.isIntegrationSystemFile(file.getFileName().toString()))
-                .map(Path::toFile)
+                .filter(file -> ServiceFileUtil.isIntegrationSystemFile(file.toFile()))
+                .sorted(Comparator.comparingInt(Path::getNameCount))
                 .toList();
+            List<Path> resourceDirectories = new ArrayList<>();
+            List<File> services = new ArrayList<>();
+            for (Path candidate : candidates) {
+                if (resourceDirectories.stream().noneMatch(candidate::startsWith)) {
+                    services.add(candidate.toFile());
+                    resourceDirectories.add(candidate.getParent().resolve(RESOURCES_FOLDER));
+                }
+            }
+            return services;
         }
     }
 }

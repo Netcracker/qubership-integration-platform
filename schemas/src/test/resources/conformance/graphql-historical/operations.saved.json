@@ -1,0 +1,21 @@
+{
+  "operations": [
+    {
+      "name": "lastChange",
+      "method": "query",
+      "path": "lastChange",
+      "specification": {
+        "operation": "lastChange: Mutation"
+      }
+    },
+    {
+      "name": "audit",
+      "method": "mutation",
+      "path": "audit",
+      "specification": {
+        "operation": "audit: String"
+      }
+    }
+  ],
+  "replacementSource": "schema { query: Query, mutation: Updates }\ntype Query { lastChange: String }\ntype Updates { audit: Int }\n"
+}

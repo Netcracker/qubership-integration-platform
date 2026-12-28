@@ -99,7 +99,7 @@
     <spring-security-web.version>7.1.3</spring-security-web.version>
     <springdoc.version>3.2.0</springdoc.version>
     <swagger-core.version>2.2.43</swagger-core.version>
-    <swagger-parser.version>2.1.38</swagger-parser.version>
+    <swagger-parser.version>2.1.41</swagger-parser.version>
     <wire.version>4.9.7</wire.version>
     <woden-core.version>1.0M10</woden-core.version>
 

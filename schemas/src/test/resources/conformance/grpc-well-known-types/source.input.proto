@@ -1,0 +1,9 @@
+syntax = "proto3";
+package payments;
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/struct.proto";
+
+service PaymentService {
+  rpc UpdateFields (google.protobuf.FieldMask) returns (google.protobuf.FieldMask);
+  rpc UpdateMetadata (google.protobuf.Struct) returns (google.protobuf.Struct);
+}

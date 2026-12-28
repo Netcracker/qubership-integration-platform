@@ -1,0 +1,13 @@
+---
+$schema: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api
+id: orders
+name: Orders
+content:
+  specificationType: openapi
+  specifications:
+    - filePath: source-orders/openapi.yaml
+  operations:
+    - id: orders-read
+      type: asyncapi
+      channel: orders
+      method: send

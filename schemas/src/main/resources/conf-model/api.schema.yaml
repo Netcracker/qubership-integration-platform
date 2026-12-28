@@ -1,0 +1,275 @@
+---
+$id: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api
+$schema: http://json-schema.org/draft-07/schema
+type: object
+allOf:
+  - $ref: "http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/common-properties/top-level-entity-properties"
+  - if:
+      properties:
+        content:
+          type: object
+          required: [specificationType]
+          properties:
+            specificationType:
+              const: openapi
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    const: openapi
+  - if:
+      properties:
+        content:
+          type: object
+          required: [specificationType]
+          properties:
+            specificationType:
+              const: asyncapi
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    const: asyncapi
+  - if:
+      properties:
+        content:
+          type: object
+          required: [specificationType, specifications]
+          properties:
+            specificationType:
+              const: asyncapi
+            specifications:
+              type: array
+              minItems: 2
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            specifications:
+              type: array
+              contains:
+                type: object
+                required: [isRoot]
+                properties:
+                  isRoot:
+                    const: true
+  - if:
+      properties:
+        content:
+          type: object
+          required: [specificationType]
+          properties:
+            specificationType:
+              const: graphql
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    const: graphql
+  - if:
+      properties:
+        content:
+          type: object
+          required: [specificationType]
+          properties:
+            specificationType:
+              const: protobuf
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    const: protobuf
+  - if:
+      properties:
+        content:
+          type: object
+          required: [specificationType]
+          properties:
+            specificationType:
+              const: wsdl
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            specifications:
+              type: array
+              contains:
+                type: object
+                required: [isRoot]
+                properties:
+                  isRoot:
+                    const: true
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    const: wsdl
+  - if:
+      properties:
+        content:
+          type: object
+          required: [specificationType, specificationVersion]
+          properties:
+            specificationType:
+              const: asyncapi
+            specificationVersion:
+              type: string
+              pattern: '^2\.'
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  method:
+                    enum: [publish, subscribe]
+  - if:
+      properties:
+        content:
+          type: object
+          required: [specificationType, specificationVersion]
+          properties:
+            specificationType:
+              const: asyncapi
+            specificationVersion:
+              type: string
+              pattern: '^3\.'
+    then:
+      properties:
+        content:
+          type: object
+          properties:
+            operations:
+              type: array
+              items:
+                type: object
+                properties:
+                  method:
+                    enum: [send, receive]
+
+title: API
+metaInfo:
+  application: Cloud Integration Platform
+  labels:
+    - CIP
+  fileExtension: api.cip
+properties:
+  content:
+    type: object
+    additionalProperties: false
+    patternProperties:
+      '^x-': {}
+    properties:
+      description:
+        type: string
+      createdWhen: {}
+      modifiedWhen: {}
+      createdBy: {}
+      modifiedBy: {}
+      deprecated:
+        type: boolean
+      source:
+        type: string
+      labels:
+        type: array
+        items:
+          type: string
+      parentId:
+        type: string
+        description: Historical group identifier retained for files created before group membership moved to the API group.
+      migrations:
+        type: string
+        description: File migrations already applied to the API document.
+      specificationType:
+        type: string
+        title: API Specification Type
+        description: >
+          API definition or documentation format
+        enum:
+          - openapi
+          - asyncapi
+          - graphql
+          - protobuf
+          - wsdl
+      specificationVersion:
+        type: string
+        title: API Specification Version
+        description: Version of the API specification standard being used
+      version:
+        type: string
+      specifications:
+        type: array
+        minItems: 1
+        title: Specifications
+        description: >
+          List of files containing the API Specification
+        items:
+          $ref: "#/definitions/specificationResource"
+      operations:
+        type: array
+        title: Operations
+        description: >
+          Operations extracted from the source specification.
+        items:
+          $ref: http://netcracker.com/schemas/product/cloud-integration-platform/conf-model/api-operation
+    required:
+      - specificationType
+      - specifications
+required:
+  - content
+definitions:
+  specificationResource:
+    type: object
+    title: Specification Resource
+    description: >
+      Definition of the API Specification resource file stored in the current package
+    properties:
+      filePath:
+        type: string
+        pattern: "\\S"
+        subtype: resourceReference
+        title: File Path
+        description: >
+          Path to the resource file containing the API Specification or its part
+      isRoot:
+        type: boolean
+        title: Is Root
+        description: Indicates whether this API Specification is the root file in a multi-file specification, containing metadata and referencing other API specification files
+    required:
+      - filePath

@@ -1,0 +1,21 @@
+openapi: 3.1.0
+info: {title: Orders, version: '1.0.0'}
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      responses:
+        '200':
+          description: Orders found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  envelope:
+                    $id: nested/order.json
+                    type: object
+                    $defs:
+                      code: {type: integer}
+                    properties:
+                      code: {$ref: 'order.json#/$defs/code'}

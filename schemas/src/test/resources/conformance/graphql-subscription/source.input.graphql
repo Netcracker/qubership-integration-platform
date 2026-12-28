@@ -1,0 +1,12 @@
+schema {
+  query: Query
+  subscription: Events
+}
+
+type Query {
+  health: String
+}
+
+type Events {
+  orderChanged: String
+}

@@ -28,6 +28,8 @@ export interface WsdlOperationDetails {
   name: string;
   input?: WsdlQualifiedName;
   output?: WsdlQualifiedName;
+  inputParts?: string[];
+  outputParts?: string[];
 }
 
 export interface WsdlSchemaEntry {
@@ -36,12 +38,21 @@ export interface WsdlSchemaEntry {
   element: Element;
 }
 
+export interface WsdlBoundOperation {
+  name: string;
+  binding?: string;
+  bindingNamespace?: string;
+  protocol?: "SOAP" | "HTTP";
+  details?: WsdlOperationDetails;
+}
+
 export interface WsdlParseResult {
   type: "WSDL";
   version: WsdlVersion;
   targetNamespace?: string;
   serviceNames: string[];
   operations: string[];
+  boundOperations?: WsdlBoundOperation[];
   endpoints: WsdlEndpoint[];
   operationDetails: Record<string, WsdlOperationDetails>;
   messages: Record<string, WsdlMessage>;

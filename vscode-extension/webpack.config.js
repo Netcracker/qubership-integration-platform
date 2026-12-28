@@ -115,6 +115,7 @@ const webExtensionConfig = {
         }),
         new webpack.ProvidePlugin({
             process: require.resolve('process/browser.js'), // provide a shim for the global `process` variable
+            Buffer: [require.resolve('buffer/'), 'Buffer'],
         }),
         // Copy webview assets into the extension's own dist/ so they are reachable
         // via context.extensionUri at runtime and are included in the packaged .vsix,

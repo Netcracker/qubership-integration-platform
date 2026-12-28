@@ -2,29 +2,11 @@
 // router over the Jest fake of `vscode`, as `tests/web/import/soap.test.ts` drives a successful
 // SOAP import.
 //
-// The split this file pins: `runImport` catches everything and resolves with
-// `{ id, specificationGroupId, done: true, warningMessage }`, so a refusal reaches the caller as an
-// exception only where it is raised ahead of `runImport`. Three messages reject, and each has a
-// case here: `Invalid import request: …` and `System with id … not found` in
-// `importSpecificationGroup`, and `Specification group with id … not found` in
-// `importSpecification`. A case that expected a rejection for any other refusal would assert a
-// behavior the code does not have.
-// `window.showErrorMessage` is the other half of the answer, and for a resolving refusal it is the
-// only thing the user sees, so each case asserts the text it received.
-//
-// Each resolving case also asserts which side of `ensureSystemProtocol` its refusal falls on,
-// because that call rewrites the service file before the import can fail any later. Four of them
-// are raised before it and leave the seeded tree untouched; `Failed to save specification files`
-// is raised inside `saveSpecificationFiles` and therefore after it, so that case asserts the
-// rewrite rather than an untouched disk.
-//
-// No case is written for the four branches with no product path into them, two of which carry a
-// refusal: `resolveSpecificationSourceFile` answers `undefined` only for an empty file list, which
-// `validateImportRequest` has already refused, so the warn-and-`continue` above it is dead too;
-// `Failed to convert file …` guards a `File` constructor that throws only for a detached
-// `ArrayBuffer`, which `postMessage` cannot deliver; `No base folder available` sits behind a
-// `getBaseFolder` typed `Promise<Uri>` that throws rather than answering `undefined`; and
-// `ensureInternalEnvironment`'s update arm needs a seeded environment with an empty address.
+// Once an import ID exists, refusals return a terminal result that polling can retrieve. The
+// webview shows the failure reason and lets the user correct the input. Request validation and
+// service or group lookup can also reject before an import ID exists.
+import JSZip = require("jszip");
+import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import type { ExtensionContext, Uri } from "vscode";
 import * as yaml from "yaml";
 import { seedWorkspace, workspaceTree, workspaceUri } from "../../fake-vscode";
@@ -32,11 +14,13 @@ import type { FrozenIds } from "../../helpers/freezeSourceIds";
 import {
   errorMessagesShown,
   fixtureFile,
+  fixtureText,
   postImportGroup,
   resetImportWorkspace,
   serializedFile,
 } from "../../helpers/importHarness";
 import { seedServiceDocument, serviceFilePath } from "../../helpers/seedServiceDocument";
+import { postImportVersion } from "../../helpers/importHarness";
 import { getApiResponse } from "../../../src/web/response/apiRouter";
 import { ApiSpecificationType } from "../../../src/web/api-services/importApiTypes";
 import type { SerializedFile } from "../../../src/web/api-services/importApiTypes";
@@ -62,6 +46,14 @@ function importGroup(
   return postImportGroup(serviceFileUri, { systemId, name: GROUP_NAME, files });
 }
 
+function pollImport(serviceFileUri: Uri, importId: string) {
+  return getApiResponse(
+    { type: "getImportSpecificationResult", payload: { importId } } as any,
+    serviceFileUri,
+    {} as ExtensionContext,
+  );
+}
+
 describe("a refused specification import", () => {
   let frozen: FrozenIds;
   // Every case here triggers a logged error on purpose, each with a stack trace.
@@ -75,6 +67,21 @@ describe("a refused specification import", () => {
   afterEach(() => {
     frozen.restore();
     consoleError.mockRestore();
+  });
+
+  test("requires Add API Version to import into an existing group", async () => {
+    const service = seedServiceDocument({ id: SERVICE_ID });
+    const source = fixtureText("orders-openapi.yaml");
+    const first = await importGroup(service, [serializedFile("orders.yaml", source)]);
+    expect(first.errorMessage).toBeUndefined();
+    const before = workspaceTree();
+    const files = [serializedFile("orders-v2.yaml", source.replace(/\bversion:[^\n]+/, 'version: "2.0.0"'))];
+    const duplicate = await importGroup(service, files);
+    expect(duplicate.errorMessage).toBe('API group "orders" already exists. Open that group and choose Add API Version.');
+    expect(workspaceTree()).toEqual(before);
+    const next = await postImportVersion(service, { systemId: SERVICE_ID, specificationGroupId: GROUP_ID, files });
+    expect(next.errorMessage).toBeUndefined();
+    expect(workspaceTree()[`${SERVICE_DIR}/${GROUP_ID}-2.0.0.api.cip.yaml`]).toBeDefined();
   });
 
   describe("rejects before the import starts", () => {
@@ -126,7 +133,7 @@ describe("a refused specification import", () => {
           serviceFileUri,
           {} as ExtensionContext,
         ),
-      ).rejects.toThrow(`Specification group with id ${GROUP_ID} not found`);
+      ).rejects.toThrow(`API group with id ${GROUP_ID} not found`);
 
       // The lookup runs ahead of `runImport`, so no uuid is minted and the user is shown nothing.
       expect(frozen.issued).toEqual([]);
@@ -136,6 +143,85 @@ describe("a refused specification import", () => {
   });
 
   describe("resolves before the service file is rewritten", () => {
+    test("a missing OpenAPI response file leaves the workspace unchanged", async () => {
+      const service = seedServiceDocument({ id: SERVICE_ID });
+      const before = workspaceTree();
+      const definition = {
+        openapi: "3.0.3",
+        info: { title: "Orders", version: "1.0.0" },
+        paths: { "/orders": { get: { responses: { "200": { $ref: "./responses/order.yaml" } } } } },
+      };
+
+      const result = await importGroup(service, [
+        serializedFile("orders.json", JSON.stringify(definition)),
+      ]);
+
+      expect(result.errorMessage).toContain("responses/order.yaml");
+      await expect(pollImport(service, result.id)).resolves.toMatchObject({
+        done: true,
+        errorMessage: result.errorMessage,
+      });
+      expect(workspaceTree()).toEqual(before);
+    });
+
+    test.each([false, true])("refuses OpenAPI and GraphQL in one group (GraphQL first: %s)", async (graphqlFirst) => {
+      const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
+      const seeded = workspaceTree();
+      const http = fixtureFile("orders-openapi.yaml");
+      const graphql = serializedFile("orders-2.0.0.graphql", fixtureText("orders.graphql"));
+      const files = graphqlFirst ? [graphql, http] : [http, graphql];
+
+      const result = await importGroup(serviceFileUri, files);
+
+      const message = `Files "${files[0].name}" and "${files[1].name}" use different API formats. Import each format separately.`;
+      await expect(pollImport(serviceFileUri, result.id)).resolves.toEqual({
+        ...result,
+        errorMessage: message,
+      });
+      expect(result).toMatchObject({ done: true, specificationGroupId: "", warningMessage: message });
+      expect(workspaceTree()).toEqual(seeded);
+      expect(errorMessagesShown()).toEqual([]);
+    });
+
+    test("refuses OpenAPI and AsyncAPI over HTTP in one group", async () => {
+      const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
+      const seeded = workspaceTree();
+      const asyncApi = fixtureText("orders-asyncapi.yaml")
+        .replace("protocol: kafka", "protocol: http")
+        .replace("version: 1.0.0", "version: 2.0.0");
+
+      const result = await importGroup(serviceFileUri, [
+        fixtureFile("orders-openapi.yaml"),
+        serializedFile("orders-asyncapi.yaml", asyncApi),
+      ]);
+
+      expect(result.warningMessage).toContain('Files "orders-openapi.yaml" and "orders-asyncapi.yaml" use different API formats.');
+      expect(workspaceTree()).toEqual(seeded);
+    });
+
+    test("refuses Kafka and AMQP AsyncAPI versions in one group", async () => {
+      const serviceFile = seedServiceDocument({ id: SERVICE_ID });
+      const before = workspaceTree();
+      const kafka = fixtureText("orders-asyncapi.yaml");
+      const amqp = kafka
+        .replace("protocol: kafka", "protocol: amqp")
+        .replace("version: 1.0.0", "version: 2.0.0");
+
+      const result = await importGroup(serviceFile, [
+        serializedFile("orders-kafka.yaml", kafka),
+        serializedFile("orders-amqp.yaml", amqp),
+      ]);
+
+      const message = 'Files "orders-kafka.yaml" and "orders-amqp.yaml" use different API protocols. Select files for one protocol.';
+      await expect(pollImport(serviceFile, result.id)).resolves.toEqual({
+        ...result,
+        errorMessage: message,
+      });
+      expect(result).toMatchObject({ done: true, specificationGroupId: "", warningMessage: message });
+      expect(errorMessagesShown()).toEqual([]);
+      expect(workspaceTree()).toEqual(before);
+    });
+
     test("when no protocol can be detected from the posted file", async () => {
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
       const seeded = workspaceTree();
@@ -149,25 +235,14 @@ describe("a refused specification import", () => {
         // Empty, not the group id: `runImport` raised this before the group was created.
         specificationGroupId: "",
         done: true,
+        errorMessage: "Unsupported specification format: unable to detect protocol",
         warningMessage: "Unsupported specification format: unable to detect protocol",
       });
       expect(workspaceTree()).toEqual(seeded);
-      // Twice: `runImport` shows the message itself and then throws, and its `catch` shows the
-      // message it built from that exception.
-      expect(errorMessagesShown()).toEqual([
-        "Unsupported specification format: unable to detect protocol",
-        "Unsupported specification format: unable to detect protocol",
-      ]);
+      expect(errorMessagesShown()).toEqual([]);
     });
 
-    test("when a .zip is posted, which no picker in this context offers", async () => {
-      // The extension unpacks no archive: `ProtocolDetectorService.extractArchives` passes every
-      // file through, where the backend's `MultipartFileUtils.extractArchives` reads a zip's
-      // entries. So the import refuses one, and the picker's `SUPPORTED_EXTENSIONS` in
-      // `ui/src/components/services/modals/AddSpecificationModal.tsx` drops `".zip"` where the
-      // api is the extension's, which is what keeps the product from inviting this file. The case
-      // stays because the webview is not the only sender: `getApiResponse` takes the message from
-      // anything that can post one, including an extension that loads this package as a library.
+    test("a damaged ZIP reports the archive name and recovery action without writing the group", async () => {
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
       const seeded = workspaceTree();
 
@@ -175,19 +250,66 @@ describe("a refused specification import", () => {
         serializedFile("orders.zip", "PK\u0003\u0004 not really an archive"),
       ]);
 
+      const message =
+        'ZIP archive "orders.zip" is incomplete or damaged. Download it again or create a new ZIP and retry.';
       expect(result).toEqual({
         id: IMPORT_ID,
         specificationGroupId: "",
         done: true,
-        warningMessage: "Unsupported specification format: unable to detect protocol",
+        errorMessage: message,
+        warningMessage: message,
       });
       expect(workspaceTree()).toEqual(seeded);
-      // Twice, as for any undetected protocol: `runImport` shows the message and then throws, and
-      // its `catch` shows the message it built from that exception.
-      expect(errorMessagesShown()).toEqual([
-        "Unsupported specification format: unable to detect protocol",
-        "Unsupported specification format: unable to detect protocol",
+      expect(errorMessagesShown()).toEqual([]);
+    });
+
+    test("a password-protected ZIP reports the archive name and password recovery action", async () => {
+      const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
+      const seeded = workspaceTree();
+      const writer = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false });
+      await writer.add("payments.yaml", new TextReader(fixtureText("orders-openapi.yaml")), { password: "fixture" });
+      const bytes = Uint8Array.from(await writer.close());
+      const result = await importGroup(serviceFileUri, [
+        { name: "payments.zip", type: "application/zip", lastModified: 0, size: bytes.length, content: bytes.buffer },
       ]);
+
+      const message = 'ZIP archive "payments.zip" is password-protected. Create a ZIP without a password and retry.';
+      expect(result).toEqual({
+        id: IMPORT_ID,
+        specificationGroupId: "",
+        done: true,
+        errorMessage: message,
+        warningMessage: message,
+      });
+      expect(workspaceTree()).toEqual(seeded);
+      expect(errorMessagesShown()).toEqual([]);
+    });
+
+    test("an unexpected ZIP read failure uses the fallback message", async () => {
+      const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
+      const seeded = workspaceTree();
+      const loadSpy = jest.spyOn(JSZip, "loadAsync").mockRejectedValueOnce(
+        new Error("I/O failure"),
+      );
+
+      try {
+        const zipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04]).buffer;
+        const result = await importGroup(serviceFileUri, [
+          { name: "orders.zip", type: "application/zip", lastModified: 0, size: 4, content: zipBytes },
+        ]);
+
+        expect(result).toEqual({
+          id: IMPORT_ID,
+          specificationGroupId: "",
+          done: true,
+          errorMessage: 'Cannot read ZIP archive "orders.zip".',
+          warningMessage: 'Cannot read ZIP archive "orders.zip".',
+        });
+        expect(workspaceTree()).toEqual(seeded);
+        expect(errorMessagesShown()).toEqual([]);
+      } finally {
+        loadSpy.mockRestore();
+      }
     });
 
     test("when the service protocol differs from the imported one", async () => {
@@ -206,10 +328,11 @@ describe("a refused specification import", () => {
         id: IMPORT_ID,
         specificationGroupId: "",
         done: true,
+        errorMessage: message,
         warningMessage: message,
       });
       expect(workspaceTree()).toEqual(seeded);
-      expect(errorMessagesShown()).toEqual([message]);
+      expect(errorMessagesShown()).toEqual([]);
     });
 
     test("when an IMPLEMENTED service does not allow the imported protocol", async () => {
@@ -231,42 +354,38 @@ describe("a refused specification import", () => {
         id: IMPORT_ID,
         specificationGroupId: "",
         done: true,
+        errorMessage: message,
         warningMessage: message,
       });
       expect(workspaceTree()).toEqual(seeded);
-      expect(errorMessagesShown()).toEqual([message]);
+      expect(errorMessagesShown()).toEqual([]);
     });
   });
 
-  describe("resolves after the service file has been rewritten", () => {
+  describe("resolves without rewriting the service", () => {
     test("when the selected file is not a service file", async () => {
-      // `getBaseFolder` throws `Service file must be selected` unless `getFileType` answers
-      // `SERVICE`, and `saveSpecificationFiles` wraps that text in its own message. By then
-      // `ensureSystemProtocol` has written the service file once, so the disk is not untouched.
       seedServiceDocument({ id: SERVICE_ID });
       seedWorkspace({ "notes.txt": "not a service document\n" });
       const seededService = workspaceTree()[SERVICE_FILE];
 
-      const result = await importGroup(workspaceUri("notes.txt"), [fixtureFile("orders.wsdl")]);
+      const result = await importGroup(workspaceUri("notes.txt"), [fixtureFile("orders.wsdl"), fixtureFile("orders-types.xsd")]);
 
-      const message = "Failed to save specification files: Service file must be selected";
+      const message = "Service file must be selected";
       expect(result).toEqual({
         id: IMPORT_ID,
         // The group id, not an empty string: the group was created before the write failed.
         specificationGroupId: GROUP_ID,
         done: true,
+        errorMessage: message,
         warningMessage: message,
       });
-      expect(errorMessagesShown()).toEqual([message]);
+      expect(errorMessagesShown()).toEqual([]);
 
       const tree = workspaceTree();
       expect(Object.keys(tree).sort()).toEqual(
         ["notes.txt", "services", SERVICE_DIR, SERVICE_FILE].sort(),
       );
-      expect(tree[SERVICE_FILE]).not.toBe(seededService);
-      const service = yaml.parse(tree[SERVICE_FILE]);
-      expect(service.content.protocol).toBe("SOAP");
-      expect(service.content.extendedProtocol).toBe("SOAP");
+      expect(tree[SERVICE_FILE]).toBe(seededService);
       // Only the `importId`: the source ids are minted inside `saveSpecificationFiles`, after the
       // call that threw.
       expect(frozen.issued).toEqual([IMPORT_ID]);
@@ -280,8 +399,7 @@ describe("a refused specification import", () => {
       // a WSDL with nothing in it, and the import wrote the whole tree — a specification with an
       // empty operation list, its group file and the source copy — and reported neither an error
       // nor a warning. The route out is the one the proto case below takes: `runImport` turns the
-      // parser's text into the `warningMessage` and the dialog, and the only write that survives is
-      // the service file `ensureSystemProtocol` had already rewritten to `SOAP`.
+      // parser's text into the error returned to the webview before writing any files.
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
 
       const result = await importGroup(serviceFileUri, [
@@ -294,39 +412,41 @@ describe("a refused specification import", () => {
         id: IMPORT_ID,
         specificationGroupId: GROUP_ID,
         done: true,
+        errorMessage: message,
         warningMessage: message,
       });
-      expect(errorMessagesShown()).toEqual([message]);
+      expect(errorMessagesShown()).toEqual([]);
 
       const tree = workspaceTree();
       expect(Object.keys(tree).sort()).toEqual(
         ["services", SERVICE_DIR, SERVICE_FILE].sort(),
       );
-      expect(yaml.parse(tree[SERVICE_FILE]).content.protocol).toBe("SOAP");
+      expect(yaml.parse(tree[SERVICE_FILE]).content.protocol).toBeUndefined();
     });
 
     test("a proto with a syntax error reaches the user as the parser's own message", async () => {
       // `createOperationsFromFile` rethrows, `processSpecificationFiles` does not catch, and
-      // `runImport` turns the parser's text into the `warningMessage`. The group id is already on
-      // the result, the service file has been rewritten to `GRPC`, and nothing else was written.
+      // The import result carries the parser's error. The group id is already on
+      // the result. The parser fails before writing any files.
       const serviceFileUri = seedServiceDocument({ id: SERVICE_ID });
 
       const result = await importGroup(serviceFileUri, [
         serializedFile("broken.proto", 'syntax = "proto3"\nservice {{{ Oops\n'),
       ]);
 
-      const message = "illegal token 'service', ';' expected (line 2)";
+      const message = 'Invalid Protobuf in "broken.proto": illegal token \'service\', \';\' expected (line 2)';
       expect(result).toEqual({
         id: IMPORT_ID,
         specificationGroupId: GROUP_ID,
         done: true,
+        errorMessage: message,
         warningMessage: message,
       });
-      expect(errorMessagesShown()).toEqual([message]);
+      expect(errorMessagesShown()).toEqual([]);
 
       const tree = workspaceTree();
       expect(Object.keys(tree).sort()).toEqual(["services", SERVICE_DIR, SERVICE_FILE].sort());
-      expect(yaml.parse(tree[SERVICE_FILE]).content.protocol).toBe("GRPC");
+      expect(yaml.parse(tree[SERVICE_FILE]).content.protocol).toBeUndefined();
     });
   });
 });

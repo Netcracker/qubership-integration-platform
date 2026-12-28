@@ -1,58 +1,44 @@
-import { Uri, window } from "vscode";
-import * as yaml from "yaml";
-import { SpecificationTypeDetector } from "../services/SpecificationTypeDetector";
+import type { IntegrationSystem, SpecificationGroup } from "@netcracker/qip-ui";
+import { Uri } from "vscode";
+import { validateAllowedSystemProtocol } from "../response";
+import { withServiceChange } from "../response/file/writeYamlChanges";
+import { ProtocolDetectorService } from "../services/ProtocolDetectorService";
+import { SpecificationTypeDetector, type SourceProtocol } from "../services/SpecificationTypeDetector";
+import { ApiSourceWriter, resolveSpecificationSourceFile } from "./ApiSourceWriter";
+import { EnvironmentService } from "./EnvironmentService";
 import {
-  ImportSpecificationResult,
+  ApiSpecificationType,
+  sourceFormat,
   ImportSpecificationGroupRequest,
+  ImportSpecificationResult,
   SerializedFile,
 } from "./importApiTypes";
-import type {
-  Environment,
-  IntegrationSystem,
-  Specification,
-  SpecificationGroup,
-} from "@netcracker/qip-ui";
-import { IntegrationSystemType } from "./servicesTypes";
+import { ImportedEnvironments } from "./ImportedEnvironments";
 import { ImportProgressTracker } from "./importProgressTracker";
+import { normalizePath, sameFileContent } from "./pathUtils";
 import { SpecificationGroupService } from "./SpecificationGroupService";
-import {
-  SpecificationProcessorService,
-  EnvironmentCandidate,
-} from "./SpecificationProcessorService";
-import { EnvironmentService } from "./EnvironmentService";
-import { SystemService } from "./SystemService";
-import { fileApi } from "../response/file/fileApiProvider";
-import { AsyncApiSpecificationParser } from "./parsers/AsyncApiSpecificationParser";
-import { SoapSpecificationParser } from "./parsers/SoapSpecificationParser";
-import { LabelUtils } from "./LabelUtils";
-import { ContentParser } from "./parsers/ContentParser";
-import { FILE_EXTENSIONS } from "../response/file/fileExtensions";
-import { CIP_SCHEMA_URLS } from "../services/cipSchemas";
+import { SpecificationProcessorService } from "./SpecificationProcessorService";
 import { SpecificationValidator } from "./SpecificationValidator";
-import { ApiSpecificationType } from "./importApiTypes";
-import { normalizePath } from "./pathUtils";
-import type { EnvironmentServiceRequest } from "./servicesTypes";
-import { EnvironmentDefaultProperties } from "./EnvironmentDefaultProperties";
-import { ProtocolDetectorService } from "../services/ProtocolDetectorService";
-import { validateAllowedSystemProtocol } from "../response";
+import { SystemService } from "./SystemService";
 
 export class SpecificationImportService {
   private progressTracker: ImportProgressTracker;
   private serviceFileUri?: Uri;
   private specificationGroupService: SpecificationGroupService;
   private specificationProcessorService: SpecificationProcessorService;
-  private environmentService: EnvironmentService;
+  private readonly environments: ImportedEnvironments;
   private systemService: SystemService;
 
   constructor(serviceFileUri?: Uri) {
     this.progressTracker = ImportProgressTracker.getInstance();
     this.serviceFileUri = serviceFileUri;
-    this.specificationGroupService = new SpecificationGroupService(
-      serviceFileUri,
-    );
+    this.specificationGroupService = new SpecificationGroupService(serviceFileUri);
     this.specificationProcessorService = new SpecificationProcessorService();
-    this.environmentService = new EnvironmentService();
-    this.systemService = new SystemService();
+    this.systemService = new SystemService(serviceFileUri);
+    this.environments = new ImportedEnvironments(
+      new EnvironmentService(this.systemService),
+      this.specificationProcessorService,
+    );
   }
 
   /**
@@ -63,74 +49,58 @@ export class SpecificationImportService {
   ): Promise<ImportSpecificationResult> {
     const validationResult = await this.validateImportRequest(request);
     if (!validationResult.isValid) {
-      throw new Error(
-        `Invalid import request: ${validationResult.errors.join(", ")}`,
-      );
+      throw new Error(`Invalid import request: ${validationResult.errors.join(", ")}`);
     }
 
-    const system = await this.systemService.getSystemById(request.systemId);
-    if (!system) {
-      throw new Error(`System with id ${request.systemId} not found`);
-    }
-
-    return this.runImport({
-      system,
-      systemId: request.systemId,
-      serializedFiles: request.files || [],
-      specificationGroupResolver: async (protocolName?: string) =>
-        this.specificationGroupService.createSpecificationGroup(
-          system,
-          request.name,
-          protocolName,
-        ),
-      afterImport: async (specificationGroup, extractedFiles) => {
-        try {
-          await this.createEnvironmentForSpecificationGroup(
-            system,
-            specificationGroup,
-            request.systemId,
-            extractedFiles,
-          );
-        } catch (error) {
-          console.error(
-            `[SpecificationImportService] Error creating environment:`,
-            error,
-          );
-        }
-      },
-    });
+    return await this.runServiceImport(request.systemId, (system) =>
+      this.runImport({
+        system,
+        systemId: request.systemId,
+        serializedFiles: request.files || [],
+        target: request.name,
+        afterImport: (specificationGroup, api, data) =>
+          this.environments.create(system, specificationGroup, api, request.systemId, data),
+      }),
+    );
   }
 
-  /**
-   * Import specification into existing group
-   */
   async importSpecification(
     specificationGroupId: string,
     files: SerializedFile[],
     systemId: string,
   ): Promise<ImportSpecificationResult> {
-    const specificationGroup =
-      await this.specificationGroupService.getSpecificationGroupById(
+    return await this.runServiceImport(systemId, async (system) => {
+      const specificationGroup = await this.specificationGroupService.getSpecificationGroupById(
         specificationGroupId,
         systemId,
       );
-    if (!specificationGroup) {
-      throw new Error(
-        `Specification group with id ${specificationGroupId} not found`,
-      );
-    }
+      if (!specificationGroup) {
+        throw new Error(`API group with id ${specificationGroupId} not found`);
+      }
 
-    const system = await this.systemService.getSystemById(systemId);
-    if (!system) {
+      return await this.runImport({
+        system,
+        systemId,
+        serializedFiles: files,
+        target: specificationGroup,
+      });
+    });
+  }
+
+  private async runServiceImport(
+    systemId: string,
+    importFiles: (system: IntegrationSystem) => Promise<ImportSpecificationResult>,
+  ): Promise<ImportSpecificationResult> {
+    const file = await this.systemService.findServiceFileUri(systemId).catch(() => undefined);
+    if (!file) {
       throw new Error(`System with id ${systemId} not found`);
     }
-
-    return this.runImport({
-      system,
-      systemId,
-      serializedFiles: files,
-      specificationGroupResolver: async () => specificationGroup,
-      specificationGroupIdHint: specificationGroupId,
+    return await withServiceChange(file, async () => {
+      const system = await this.systemService.getSystemById(systemId);
+      if (!system) {
+        throw new Error(`System with id ${systemId} not found`);
+      }
+      return await importFiles(system);
     });
   }
 
@@ -138,71 +108,115 @@ export class SpecificationImportService {
     system: IntegrationSystem;
     systemId: string;
     serializedFiles: SerializedFile[];
-    specificationGroupResolver: (
-      protocolName?: string,
-    ) => Promise<SpecificationGroup>;
+    target: SpecificationGroup | string;
     afterImport?: (
       specificationGroup: SpecificationGroup,
-      files: File[],
+      api: SpecificationGroup["specifications"][number],
+      data: unknown,
     ) => Promise<void>;
-    specificationGroupIdHint?: string;
   }): Promise<ImportSpecificationResult> {
     const importId = crypto.randomUUID();
-    let specificationGroupId = params.specificationGroupIdHint || "";
+    let specificationGroupId = typeof params.target === "string" ? "" : params.target.id;
+    this.progressTracker.startImportSession(importId, specificationGroupId);
 
     try {
-      const files = await this.convertSerializedFilesToFiles(
-        params.serializedFiles || [],
-      );
-      const extractedFiles =
-        await ProtocolDetectorService.extractArchives(files);
-      const importingProtocol =
-        await this.detectImportingProtocol(extractedFiles);
-      if (!importingProtocol) {
-        const errorMessage =
-          "Unsupported specification format: unable to detect protocol";
-        window.showErrorMessage(errorMessage);
-        throw new Error(errorMessage);
+      const files = await this.convertSerializedFilesToFiles(params.serializedFiles || []);
+      const selectedFiles = files.filter((file): file is File => Boolean(file));
+      const zipFiles = selectedFiles.filter((file) => ProtocolDetectorService.isZip(file));
+      const looseCount = selectedFiles.length - zipFiles.length;
+      if (zipFiles.length > 1) {
+        const archiveNames = zipFiles.map((file) => `"${file.name}"`);
+        throw new Error(`Upload each ZIP archive separately (${archiveNames.join(", ")}).`);
       }
-      validateAllowedSystemProtocol(params.system.type, importingProtocol);
-      const systemProtocol = this.convertToApiSpecificationType(
-        params.system.protocol,
-      );
-      SpecificationValidator.validateSpecificationProtocol(
-        systemProtocol,
-        importingProtocol,
-      );
-      await this.ensureSystemProtocol(params.system, importingProtocol);
-
-      const specificationGroup =
-        await params.specificationGroupResolver(importingProtocol);
-      specificationGroupId = specificationGroup.id;
-
-      this.progressTracker.startImportSession(importId, specificationGroup.id);
-
+      if (zipFiles.length === 1 && looseCount > 0) {
+        throw new Error(`Upload ZIP archive "${zipFiles[0].name}" separately from loose files.`);
+      }
+      const inputGroups = await ProtocolDetectorService.extractArchiveGroups(selectedFiles);
+      const archiveUpload = inputGroups.length === 1 && inputGroups[0].kind === "archive";
+      const extractedFiles = await uniqueSources(inputGroups.flatMap((group) => group.files));
       const contentCache = new Map<string, Promise<string>>();
-
-      const importWarnings =
-        await this.specificationProcessorService.processSpecificationFiles(
-          specificationGroup,
-          extractedFiles,
-          params.systemId,
-          contentCache,
-        );
-
-      await this.saveSpecificationFiles(
-        params.systemId,
-        specificationGroup,
+      const systemProtocol = this.convertToApiSpecificationType(params.system.protocol);
+      const documents = new Map<File, any>();
+      const preflight = await this.detectImportingProtocol(
         extractedFiles,
         contentCache,
+        documents,
+        systemProtocol ?? undefined,
       );
-      await this.specificationGroupService.saveSpecificationGroupFile(
-        params.systemId,
+      let importingProtocol = preflight.protocol;
+      if (!importingProtocol || !preflight.format) {
+        throw new Error("Unsupported specification format: unable to detect protocol");
+      }
+      validateAllowedSystemProtocol(params.system.type, importingProtocol);
+      SpecificationValidator.validateSpecificationProtocol(systemProtocol, importingProtocol);
+      if (
+        systemProtocol &&
+        systemProtocol !== ApiSpecificationType.ASYNC &&
+        importingProtocol !== systemProtocol
+      ) {
+        if (importingProtocol !== ApiSpecificationType.ASYNC) {
+          throw new Error(
+            `Service "${params.system.name}" uses ${systemProtocol}. Import ${importingProtocol} into a service with that protocol.`,
+          );
+        }
+        importingProtocol = systemProtocol;
+      }
+      const protocol = importingProtocol;
+
+      const { group: specificationGroup, files: serviceFiles, format } =
+        await this.specificationGroupService.readImportTarget(params.systemId, params.target);
+      specificationGroupId = specificationGroup.id;
+      const { resolveApiId, resolveOperationId, nextAutomaticVersion } =
+        this.specificationGroupService.prepareVersionImport(specificationGroup, serviceFiles, format);
+
+      const {
+        warnings: importWarnings,
+        sourcesByApi,
+        firstSelectedApi,
+      } = await this.specificationProcessorService.processSpecificationFilesWithSources(
         specificationGroup,
+        extractedFiles,
+        params.systemId,
+        contentCache,
+        resolveApiId,
+        {
+          archiveUpload,
+          metadataOnly: format === "api",
+          nextAutomaticVersion,
+          documents,
+          classifications: preflight.classifications,
+          asyncProtocol:
+            protocol === ApiSpecificationType.AMQP || protocol === ApiSpecificationType.KAFKA
+              ? protocol
+              : undefined,
+        },
+      );
+
+      const writer = new ApiSourceWriter(this.serviceFileUri, format);
+      await writer.write(
+        specificationGroup,
+        sourcesByApi,
+        documents,
+        preflight.format,
+        resolveOperationId,
+        () =>
+          this.specificationGroupService.appendImportedVersions(
+            params.systemId,
+            specificationGroup,
+            () => this.ensureSystemProtocol(params.system, protocol),
+            format,
+          ),
       );
 
       if (params.afterImport) {
-        await params.afterImport(specificationGroup, extractedFiles);
+        const firstApi = firstSelectedApi ?? specificationGroup.specifications[0];
+        try {
+          const main = resolveSpecificationSourceFile(firstApi, sourcesByApi.get(firstApi.id) ?? []);
+          await params.afterImport(specificationGroup, firstApi, main && documents.get(main));
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          importWarnings.push(`API version "${firstApi.version}" was imported. ${reason}`);
+        }
       }
 
       // A successful import may still carry warnings (e.g. the OpenAPI 3.2 -> 3.1
@@ -219,20 +233,18 @@ export class SpecificationImportService {
       this.progressTracker.completeImportSession(importId, result);
       return result;
     } catch (error) {
-      console.error(
-        `[SpecificationImportService] Specification import failed:`,
-        error,
-      );
-      const warningMessage = this.buildImportErrorMessage(error);
-      window.showErrorMessage(warningMessage);
+      console.error(`[SpecificationImportService] Specification import failed:`, error);
+      const errorMessage = this.buildImportErrorMessage(error);
       const result: ImportSpecificationResult = {
         id: importId,
         specificationGroupId,
         done: true,
-        warningMessage: warningMessage,
+        errorMessage,
+        // Keep the failure reason for clients that only read warningMessage.
+        warningMessage: errorMessage,
       };
 
-      this.progressTracker.failImportSession(importId, warningMessage);
+      this.progressTracker.completeImportSession(importId, result);
       return result;
     }
   }
@@ -240,16 +252,16 @@ export class SpecificationImportService {
   /**
    * Get import result
    */
-  async getImportSpecificationResult(
-    importId: string,
-  ): Promise<ImportSpecificationResult> {
+  async getImportSpecificationResult(importId: string): Promise<ImportSpecificationResult> {
     const result = this.progressTracker.getImportSession(importId);
     if (!result) {
+      const errorMessage = `Import session ${importId} not found. It may have expired or been cleaned up.`;
       return {
         id: importId,
         done: true,
         specificationGroupId: "",
-        warningMessage: `Import session ${importId} not found. It may have expired or been cleaned up.`,
+        errorMessage,
+        warningMessage: errorMessage,
       };
     }
     return result;
@@ -258,9 +270,7 @@ export class SpecificationImportService {
   /**
    * Validate import request
    */
-  private async validateImportRequest(
-    request: ImportSpecificationGroupRequest,
-  ): Promise<{
+  private async validateImportRequest(request: ImportSpecificationGroupRequest): Promise<{
     isValid: boolean;
     errors: string[];
   }> {
@@ -271,7 +281,7 @@ export class SpecificationImportService {
     }
 
     if (!request.name) {
-      errors.push("Specification group name is required");
+      errors.push("API group name is required");
     }
 
     if (!request.files || request.files.length === 0) {
@@ -287,9 +297,7 @@ export class SpecificationImportService {
   /**
    * Convert SerializedFile array to File array
    */
-  private async convertSerializedFilesToFiles(
-    serializedFiles: SerializedFile[],
-  ): Promise<File[]> {
+  private async convertSerializedFilesToFiles(serializedFiles: SerializedFile[]): Promise<File[]> {
     const files: File[] = [];
 
     for (let index = 0; index < serializedFiles.length; index++) {
@@ -302,13 +310,8 @@ export class SpecificationImportService {
 
         files.push(file);
       } catch (error) {
-        console.error(
-          `[SpecificationImportService] Error converting file ${serializedFile.name}:`,
-          error,
-        );
-        throw new Error(
-          `Failed to convert file ${serializedFile.name}: ${error}`,
-        );
+        console.error(`[SpecificationImportService] Error converting file ${serializedFile.name}:`, error);
+        throw new Error(`Failed to convert file ${serializedFile.name}: ${error}`);
       }
     }
 
@@ -320,190 +323,47 @@ export class SpecificationImportService {
    */
   private async detectImportingProtocol(
     files: File[],
-  ): Promise<ApiSpecificationType | null> {
+    contentCache: Map<string, Promise<string>>,
+    documents: Map<File, any>,
+    systemProtocol?: string,
+  ) {
+    let selected: (SourceProtocol & { filename: string }) | undefined;
+    const classifications = new Map<File, SourceProtocol | null>();
     for (const file of files) {
-      const extension = this.getFileExtension(file.name);
-      const extensionBasedProtocol = this.detectProtocolByExtension(extension);
-      if (extensionBasedProtocol) {
-        return extensionBasedProtocol;
-      }
-
-      const content = await this.readFileContent(file);
-      if (!content) {
-        continue;
-      }
-
-      if (this.isWsdlContent(extension, content)) {
-        return ApiSpecificationType.SOAP;
-      }
-
-      const parsedContent = this.safeParseContent(content);
-      if (!parsedContent) {
-        continue;
-      }
-
-      const protocolFromContent =
-        this.detectProtocolFromParsedContent(parsedContent);
-      if (protocolFromContent) {
-        return protocolFromContent;
-      }
-    }
-
-    return null;
-  }
-
-  /**
-   * Save specification files and copy source files
-   */
-  private async saveSpecificationFiles(
-    systemId: string,
-    specificationGroup: SpecificationGroup,
-    extractedFiles: File[],
-    contentCache?: Map<string, Promise<string>>,
-  ): Promise<void> {
-    try {
-      const baseFolder = await this.getBaseFolder();
-      if (!baseFolder) {
-        throw new Error("No base folder available");
-      }
-
-      for (let i = 0; i < specificationGroup.specifications.length; i++) {
-        const specification = specificationGroup.specifications[i];
-        const sourceFile = this.resolveSpecificationSourceFile(
-          specification,
-          extractedFiles,
-        );
-
-        if (!sourceFile) {
-          console.warn(
-            `[SpecificationImportService] No source file found for specification: ${specification.name}`,
-          );
-          continue;
-        }
-
-        // Create specification file with operations using existing architecture
-        const specFileName = `${systemId}-${specificationGroup.name}-${specification.version}${FILE_EXTENSIONS.specification}`;
-        const specFileUri = Uri.joinPath(baseFolder, specFileName);
-
-        // Create CIP specification using operations from SpecificationProcessorService
-        const cipSpecification = {
-          id: specification.id,
-          $schema: CIP_SCHEMA_URLS.SPECIFICATION,
-          name: specification.name,
-          content: {
-            deprecated: specification.deprecated,
-            version: specification.version,
-            source: "MANUAL",
-            operations: specification.operations || [],
-            specificationSources: await Promise.all(
-              extractedFiles.map(async (file) => ({
-                id: crypto.randomUUID(),
-                name: file.name,
-                sourceHash: this.calculateHash(
-                  await this.getFileContentCached(file, contentCache),
-                ),
-                fileName: `source-${specification.id}/${file.name}`,
-                mainSource: file === sourceFile,
-              })),
-            ),
-            parentId: specificationGroup.id,
-            labels: specification.labels
-              ? LabelUtils.fromEntityLabels(specification.labels)
-              : [],
-          },
-        };
-
-        // Disable anchors to avoid "Excessive alias count" error when parsing large specifications
-        const yamlContent = yaml.stringify(cipSpecification, {
-          aliasDuplicateObjects: false,
-        });
-        const bytes = new TextEncoder().encode(yamlContent);
-        await fileApi.writeFile(specFileUri, bytes);
-
-        // Copy source file and additional files to resources folder
-        await this.copySourceFileToResources(
-          baseFolder,
-          specification.id,
-          sourceFile,
-          contentCache,
-        );
-
-        // Copy additional files (like XSD for SOAP)
-        if (extractedFiles.length > 1) {
-          const additionalFiles = extractedFiles.filter(
-            (f) => f !== sourceFile,
-          );
-          for (const additionalFile of additionalFiles) {
-            await this.copySourceFileToResources(
-              baseFolder,
-              specification.id,
-              additionalFile,
-              contentCache,
-            );
-          }
-        }
-      }
-    } catch (error) {
-      console.error(
-        `[SpecificationImportService] Error saving specification files:`,
-        error,
-      );
-      throw new Error(
-        `Failed to save specification files: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
-  }
-
-  /**
-   * Copy source file to resources folder
-   */
-  private async copySourceFileToResources(
-    baseFolder: Uri,
-    specificationId: string,
-    sourceFile: File,
-    contentCache?: Map<string, Promise<string>>,
-  ): Promise<void> {
-    try {
-      const resourcesFolder = Uri.joinPath(baseFolder, "resources");
-      const sourceFolderName = `source-${specificationId}`;
-      const sourceFolder = Uri.joinPath(resourcesFolder, sourceFolderName);
-
-      const targetFileUri = Uri.joinPath(sourceFolder, sourceFile.name);
-      const fileContent = await this.getFileContentCached(
-        sourceFile,
+      const detected = await SpecificationTypeDetector.detectSource(
+        file,
         contentCache,
+        systemProtocol,
+        documents,
       );
-      const bytes = new TextEncoder().encode(fileContent || "");
-
-      await fileApi.writeFile(targetFileUri, bytes);
-    } catch (error) {
-      console.error(
-        `[SpecificationImportService] Error copying source file ${sourceFile.name}:`,
-        error,
-      );
-      throw error;
+      classifications.set(file, detected);
+      if (!detected) {
+        continue;
+      }
+      if (selected && selected.format !== detected.format) {
+        throw new Error(
+          `Files "${selected.filename}" and "${file.name}" use different API formats. Import each format separately.`,
+        );
+      }
+      if (
+        selected &&
+        selected.protocol !== detected.protocol &&
+        selected.protocol !== ApiSpecificationType.ASYNC &&
+        detected.protocol !== ApiSpecificationType.ASYNC
+      ) {
+        throw new Error(
+          `Files "${selected.filename}" and "${file.name}" use different API protocols. Select files for one protocol.`,
+        );
+      }
+      if (!selected || selected.protocol === ApiSpecificationType.ASYNC) {
+        selected = { ...detected, filename: file.name };
+      }
     }
-  }
-
-  /**
-   * Read file content as text
-   */
-  private async readFileContent(file: File): Promise<string> {
-    return await file.text();
-  }
-
-  private async getFileContentCached(
-    file: File,
-    cache?: Map<string, Promise<string>>,
-  ): Promise<string> {
-    if (!cache) {
-      return this.readFileContent(file);
-    }
-    const key = normalizePath(file.name);
-    if (!cache.has(key)) {
-      cache.set(key, file.text());
-    }
-    return cache.get(key)!;
+    return {
+      protocol: selected?.protocol,
+      format: selected && sourceFormat(selected.format),
+      classifications,
+    };
   }
 
   private async ensureSystemProtocol(
@@ -519,382 +379,23 @@ export class SpecificationImportService {
       protocol: system.protocol,
       extendedProtocol: system.extendedProtocol,
     });
-    await this.systemService.saveSystem(system);
+    await this.systemService.saveSystemProtocol(system);
   }
 
-  private syncSystemProtocol(
-    system: IntegrationSystem,
-    protocol: ApiSpecificationType,
-  ): boolean {
+  private syncSystemProtocol(system: IntegrationSystem, protocol: ApiSpecificationType): boolean {
     if (!protocol) {
       return false;
     }
     const normalizedProtocol = protocol.toString().toUpperCase();
-    let changed = false;
-    if (system.protocol?.toUpperCase() !== normalizedProtocol) {
-      system.protocol = normalizedProtocol;
-      changed = true;
+    if (system.protocol?.toUpperCase() === normalizedProtocol) {
+      return false;
     }
-    if (system.extendedProtocol?.toUpperCase() !== normalizedProtocol) {
-      system.extendedProtocol = normalizedProtocol;
-      changed = true;
-    }
-    return changed;
+    system.protocol = normalizedProtocol;
+    system.extendedProtocol = normalizedProtocol;
+    return true;
   }
 
-  /**
-   * Get base folder
-   */
-  private async getBaseFolder(): Promise<Uri> {
-    if (!this.serviceFileUri) {
-      throw new Error("Service file must be selected");
-    }
-    const type = await fileApi.getFileType(this.serviceFileUri);
-    if (type !== "SERVICE") {
-      throw new Error("Service file must be selected");
-    }
-    const lastSlashIndex = this.serviceFileUri.path.lastIndexOf("/");
-    const parentPath =
-      lastSlashIndex > 0
-        ? this.serviceFileUri.path.substring(0, lastSlashIndex)
-        : this.serviceFileUri.path;
-    return this.serviceFileUri.with({ path: parentPath });
-  }
-
-  /**
-   * Calculate string hash
-   */
-  private calculateHash(str: string): string {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      const char = str.charCodeAt(i);
-      hash = (hash << 5) - hash + char;
-      hash = hash & hash; // Convert to 32bit integer
-    }
-    return Math.abs(hash).toString(16);
-  }
-
-  private resolveSpecificationSourceFile(
-    specification: Specification,
-    files: File[],
-  ): File | undefined {
-    if (specification.source) {
-      const normalizedSource = normalizePath(specification.source);
-      const matched = files.find(
-        (file) => normalizePath(file.name) === normalizedSource,
-      );
-      if (matched) {
-        return matched;
-      }
-    }
-
-    return files[0];
-  }
-
-  /**
-   * Create environment for specification group
-   * Based on the old implementation but without protocol filtering
-   */
-  private async createEnvironmentForSpecificationGroup(
-    system: IntegrationSystem,
-    specificationGroup: SpecificationGroup,
-    systemId: string,
-    files: File[],
-  ): Promise<void> {
-    try {
-      const specData = await this.extractSpecificationData(files);
-      const rawCandidates = specData
-        ? this.specificationProcessorService.extractEnvironmentCandidates(
-            specData,
-          )
-        : [];
-      const candidates =
-        rawCandidates.length > 0
-          ? rawCandidates
-          : this.buildGrpcFallbackCandidates(system, specificationGroup);
-      if (candidates.length === 0) {
-        return;
-      }
-
-      const systemType = system.type;
-      const existingEnvironments =
-        await this.environmentService.getEnvironmentsForSystem(systemId);
-      const existingAddresses =
-        this.buildExistingAddressSet(existingEnvironments);
-
-      if (systemType === IntegrationSystemType.EXTERNAL) {
-        await this.createEnvironmentsForExternalSystem(
-          candidates,
-          specificationGroup,
-          systemId,
-          existingAddresses,
-        );
-      } else {
-        await this.ensureInternalEnvironment(
-          candidates,
-          specificationGroup,
-          systemId,
-          existingEnvironments,
-          existingAddresses,
-        );
-      }
-    } catch (error) {
-      console.error(
-        `[SpecificationImportService] Error creating environment:`,
-        error,
-      );
-    }
-  }
-
-  /**
-   * Extract specification data from files
-   */
-  private async extractSpecificationData(files: File[]): Promise<any> {
-    for (const file of files) {
-      try {
-        const content = await file.text();
-        if (!content) {
-          continue;
-        }
-
-        const extension = this.getFileExtension(file.name);
-        if (this.isWsdlContent(extension, content)) {
-          const additionalDocuments =
-            await this.buildWsdlAdditionalDocumentsForImport(file, files);
-          return await SoapSpecificationParser.parseWsdlContent(content, {
-            fileName: file.name,
-            additionalDocuments,
-          });
-        }
-
-        const parsedContent = ContentParser.parseContent(content);
-        if (parsedContent && typeof parsedContent === "object") {
-          if (parsedContent.asyncapi) {
-            // Normalized rather than raw: `extractEnvironmentCandidates` reads a server's `url`,
-            // which only the 2.x shape carries, where a 3.0 document declares `host` and
-            // `pathname`. The catalog normalizes before it maps servers to environments
-            // (`AsyncapiSpecificationParser.toSystemModel`), and this is the same step.
-            return await AsyncApiSpecificationParser.parseAsyncApiContent(content);
-          }
-          if (parsedContent.openapi || parsedContent.swagger) {
-            return parsedContent;
-          }
-          if (parsedContent.type === "WSDL") {
-            return parsedContent;
-          }
-        }
-      } catch (error) {
-        console.error(
-          `[SpecificationImportService] Error reading file ${file.name}:`,
-          error,
-        );
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Convert string protocol to ApiSpecificationType
-   */
-  private async createEnvironmentsForExternalSystem(
-    candidates: EnvironmentCandidate[],
-    specificationGroup: SpecificationGroup,
-    systemId: string,
-    existingAddresses: Set<string>,
-  ): Promise<void> {
-    for (let index = 0; index < candidates.length; index++) {
-      const candidate = candidates[index];
-      const normalizedAddress = this.normalizeEnvironmentAddress(
-        candidate.address,
-      );
-      if (
-        !normalizedAddress ||
-        this.isDuplicateAddress(existingAddresses, normalizedAddress)
-      ) {
-        continue;
-      }
-
-      const environmentRequest = this.buildEnvironmentRequest(
-        specificationGroup.name,
-        candidate,
-        normalizedAddress,
-        index,
-      );
-      await this.environmentService.createEnvironment({
-        ...environmentRequest,
-        systemId,
-        isActive: existingAddresses.size === 0 && index === 0,
-      });
-      existingAddresses.add(normalizedAddress.toLowerCase());
-    }
-  }
-
-  private async ensureInternalEnvironment(
-    candidates: EnvironmentCandidate[],
-    specificationGroup: SpecificationGroup,
-    systemId: string,
-    existingEnvironments: Environment[],
-    existingAddresses: Set<string>,
-  ): Promise<void> {
-    const primaryCandidate = candidates[0];
-    const normalizedAddress = this.normalizeEnvironmentAddress(
-      primaryCandidate.address,
-    );
-    if (!normalizedAddress) {
-      return;
-    }
-
-    if (this.isDuplicateAddress(existingAddresses, normalizedAddress)) {
-      return;
-    }
-
-    const environmentRequest = this.buildEnvironmentRequest(
-      specificationGroup.name,
-      primaryCandidate,
-      normalizedAddress,
-      0,
-    );
-
-    if (existingEnvironments.length === 0) {
-      await this.environmentService.createEnvironment({
-        ...environmentRequest,
-        systemId,
-        isActive: true,
-      });
-      return;
-    }
-
-    const targetEnvironment = existingEnvironments[0];
-    const currentAddress = this.normalizeEnvironmentAddress(
-      targetEnvironment.address,
-    );
-    if (!currentAddress) {
-      await this.environmentService.updateEnvironment(
-        systemId,
-        targetEnvironment.id,
-        {
-          name: environmentRequest.name,
-          address: normalizedAddress,
-          sourceType: environmentRequest.sourceType,
-          properties: environmentRequest.properties,
-        },
-      );
-    }
-  }
-
-  private buildExistingAddressSet(environments: Environment[]): Set<string> {
-    return new Set(
-      environments
-        .map((env) => this.normalizeEnvironmentAddress(env.address))
-        .filter((value): value is string => Boolean(value))
-        .map((value) => value.toLowerCase()),
-    );
-  }
-
-  private isDuplicateAddress(existing: Set<string>, address: string): boolean {
-    return existing.has(address.toLowerCase());
-  }
-
-  private buildEnvironmentRequest(
-    specificationGroupName: string,
-    candidate: EnvironmentCandidate,
-    normalizedAddress: string,
-    index: number,
-  ): EnvironmentServiceRequest {
-    return {
-      name: this.buildEnvironmentName(
-        specificationGroupName,
-        candidate,
-        normalizedAddress,
-        index,
-      ),
-      address: normalizedAddress,
-      description: this.buildEnvironmentDescription(specificationGroupName),
-      sourceType: this.resolveEnvironmentSourceType(candidate.protocol),
-      properties: this.resolveEnvironmentProperties(candidate.protocol),
-    };
-  }
-
-  private resolveEnvironmentSourceType(protocol?: string): string {
-    const normalized = protocol?.toUpperCase();
-    if (normalized === "MAAS" || normalized === "MAAS_BY_CLASSIFIER") {
-      return "MAAS_BY_CLASSIFIER";
-    }
-    return "MANUAL";
-  }
-
-  private resolveEnvironmentProperties(
-    protocol?: string,
-  ): Record<string, string> | undefined {
-    const normalized = protocol?.toUpperCase();
-    if (normalized === "MAAS" || normalized === "MAAS_BY_CLASSIFIER") {
-      return {};
-    }
-    if (!protocol) {
-      return undefined;
-    }
-    const defaults =
-      EnvironmentDefaultProperties.getDefaultProperties(protocol);
-    return Object.keys(defaults).length > 0 ? defaults : undefined;
-  }
-
-  private buildEnvironmentName(
-    specificationGroupName: string,
-    candidate: EnvironmentCandidate,
-    fallbackAddress: string,
-    index: number,
-  ): string {
-    const name = candidate.name?.trim();
-    if (name) {
-      return name;
-    }
-    const suffix = index > 0 ? ` #${index + 1}` : "";
-    return (
-      `Environment for ${specificationGroupName}${suffix}`.trim() ||
-      fallbackAddress
-    );
-  }
-
-  private buildEnvironmentDescription(specificationGroupName: string): string {
-    return `Environment created for ${specificationGroupName} specification group`;
-  }
-
-  private buildGrpcFallbackCandidates(
-    system: IntegrationSystem,
-    specificationGroup: SpecificationGroup,
-  ): EnvironmentCandidate[] {
-    const protocol = system.protocol?.toLowerCase();
-    if (protocol !== "grpc") {
-      return [];
-    }
-    return [
-      {
-        name: `${specificationGroup.name} gRPC endpoint`,
-        address: "grpc://localhost:50051",
-        protocol: "GRPC",
-      },
-    ];
-  }
-
-  private normalizeEnvironmentAddress(
-    address: string | undefined | null,
-  ): string | null {
-    if (!address || typeof address !== "string") {
-      return null;
-    }
-    const trimmed = address.trim();
-    if (!trimmed) {
-      return null;
-    }
-    if (trimmed === "/") {
-      return trimmed;
-    }
-    return trimmed.replace(/\/+$/, "");
-  }
-
-  private convertToApiSpecificationType(
-    protocol: string | undefined,
-  ): ApiSpecificationType | undefined {
+  private convertToApiSpecificationType(protocol: string | undefined): ApiSpecificationType | undefined {
     if (!protocol) {
       return undefined;
     }
@@ -929,134 +430,31 @@ export class SpecificationImportService {
   }
 
   private buildImportErrorMessage(error: unknown): string {
-    const rawMessage =
-      error instanceof Error
-        ? error.message
-        : error
-          ? String(error)
-          : "Unknown error";
+    const rawMessage = error instanceof Error ? error.message : error ? String(error) : "Unknown error";
     if (!rawMessage) {
       return "Unsupported specification format: unable to detect protocol";
     }
-    if (
-      /unsupported protocol/i.test(rawMessage) ||
-      /protocol:\s*null/i.test(rawMessage)
-    ) {
+    if (/unsupported protocol/i.test(rawMessage) || /protocol:\s*null/i.test(rawMessage)) {
       return "Unsupported specification format: unable to detect protocol";
     }
     return rawMessage;
   }
+}
 
-  private detectProtocolByExtension(
-    extension: string,
-  ): ApiSpecificationType | null {
-    switch (extension) {
-      case ".wsdl":
-        return ApiSpecificationType.SOAP;
-      case ".graphql":
-      case ".graphqls":
-      case ".gql":
-        return ApiSpecificationType.GRAPHQL;
-      case ".proto":
-        return ApiSpecificationType.GRPC;
-      default:
-        return null;
+async function uniqueSources(files: File[]): Promise<File[]> {
+  const sources = new Map<string, File>();
+  for (const file of files) {
+    const path = normalizePath(file.name);
+    const previous = sources.get(path);
+    if (!previous) {
+      sources.set(path, file);
+      continue;
     }
-  }
-
-  private detectProtocolFromParsedContent(
-    parsed: unknown,
-  ): ApiSpecificationType | null {
-    if (!parsed || typeof parsed !== "object") {
-      return null;
-    }
-
-    const specData = parsed as Record<string, unknown>;
-
-    if (SpecificationTypeDetector.isOpenApiOrSwagger(specData)) {
-      return ApiSpecificationType.HTTP;
-    }
-
-    if (specData.type === "WSDL") {
-      return ApiSpecificationType.SOAP;
-    }
-
-    if (SpecificationTypeDetector.isAsyncApi(specData)) {
-      return SpecificationTypeDetector.detectAsyncProtocol(specData);
-    }
-
-    return null;
-  }
-
-  private safeParseContent(content: string): any | null {
-    return SpecificationTypeDetector.parse(content);
-  }
-
-  private getFileExtension(fileName: string): string {
-    const lastDotIndex = fileName.lastIndexOf(".");
-    return lastDotIndex !== -1
-      ? fileName.substring(lastDotIndex).toLowerCase()
-      : "";
-  }
-
-  private isWsdlContent(extension: string, content: string): boolean {
-    if (extension === ".wsdl") {
-      return true;
-    }
-    const snippet = content.slice(0, 512).toLowerCase();
-    return (
-      snippet.includes("http://schemas.xmlsoap.org/wsdl") ||
-      snippet.includes("http://www.w3.org/ns/wsdl")
-    );
-  }
-
-  private async buildWsdlAdditionalDocumentsForImport(
-    mainFile: File,
-    allFiles: File[],
-  ): Promise<Array<{ uri: string; content: string }>> {
-    if (!allFiles || allFiles.length === 0) {
-      return [];
-    }
-
-    const mainPath = normalizePath(mainFile.name);
-    const documents: Array<{ uri: string; content: string }> = [];
-
-    for (const candidate of allFiles) {
-      const candidatePath = normalizePath(candidate.name);
-      if (candidatePath === mainPath) {
-        continue;
-      }
-      const extension = this.getFileExtension(candidate.name).toLowerCase();
-      if (![".wsdl", ".xsd"].includes(extension)) {
-        continue;
-      }
-      try {
-        const candidateContent = await candidate.text();
-        documents.push({
-          uri: candidatePath,
-          content: candidateContent,
-        });
-      } catch (error) {
-        console.error(
-          `[SpecificationImportService] Error reading WSDL dependency ${candidate.name}:`,
-          error,
-        );
-      }
-    }
-
-    if (documents.length === 0) {
-      console.log(
-        "[SpecificationImportService] No WSDL dependencies detected for",
-        mainPath,
-      );
-    } else {
-      console.log(
-        "[SpecificationImportService] Resolved WSDL dependencies for",
-        mainPath,
-        documents.map(({ uri }) => uri),
+    if (!(await sameFileContent(previous, file))) {
+      throw new Error(
+        `Two uploaded files use the path "${path}". Select files with distinct relative paths and update their references.`,
       );
     }
-
-    return documents;
   }
+  return [...sources.values()];
 }

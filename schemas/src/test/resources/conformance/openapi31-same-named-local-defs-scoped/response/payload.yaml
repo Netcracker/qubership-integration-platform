@@ -1,0 +1,9 @@
+$id: payload.yaml
+type: object
+$defs:
+  Code:
+    type: [string, "null"]
+    maxLength: 30
+properties:
+  confirmation31:
+    $ref: '#/$defs/Code'

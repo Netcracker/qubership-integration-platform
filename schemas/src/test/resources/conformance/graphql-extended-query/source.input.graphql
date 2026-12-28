@@ -1,0 +1,11 @@
+type Query {
+  health: String
+}
+
+extend type Query {
+  phase: Int
+}
+
+type subscription {
+  plan: String
+}

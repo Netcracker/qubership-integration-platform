@@ -1,5 +1,6 @@
 package org.qubership.integration.platform.runtime.catalog.service.rolloutimport;
 
+import org.qubership.integration.platform.io.readers.system.ApiOwnershipException;
 import org.qubership.integration.platform.runtime.catalog.configuration.ApplicationJsonSchemaProperties;
 import org.qubership.integration.platform.runtime.catalog.model.ImportConfig;
 import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.rolloutimport.RolloutImportConfigurationItem;
@@ -8,6 +9,7 @@ import org.qubership.integration.platform.runtime.catalog.rest.v3.dto.rolloutimp
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
@@ -43,7 +45,7 @@ public class ImportConfigFactory {
         Map<String, RolloutImportConfigurationItem> specifications = new HashMap<>();
         Map<String, RolloutImportConfigurationItem> commonVariables = new HashMap<>();
         Map<String, RolloutImportConfigurationItem> contextServices = new HashMap<>();
-        Map<String, String> resources = new HashMap<>();
+        Map<String, byte[]> resources = new HashMap<>();
 
         if (configurations != null) {
             for (RolloutImportConfigurationItem configuration : configurations) {
@@ -53,10 +55,14 @@ public class ImportConfigFactory {
                     chains.put(id, configuration);
                 } else if (schemas.isService(schema)) {
                     services.put(id, configuration);
-                } else if (schemas.isSpecificationGroup(schema)) {
-                    specificationGroups.put(id, configuration);
-                } else if (schemas.isSpecification(schema)) {
-                    specifications.put(id, configuration);
+                } else if (schemas.isSpecificationGroup(schema) || schemas.isApiGroup(schema)) {
+                    if (specificationGroups.putIfAbsent(id, configuration) != null) {
+                        throw new ApiOwnershipException("API group " + id + " has multiple files");
+                    }
+                } else if (schemas.isSpecification(schema) || schemas.isApi(schema)) {
+                    if (specifications.putIfAbsent(id, configuration) != null) {
+                        throw new ApiOwnershipException("API " + id + " has multiple files");
+                    }
                 } else if (schemas.isContextService(schema)) {
                     contextServices.put(id, configuration);
                 }
@@ -65,7 +71,13 @@ public class ImportConfigFactory {
 
         if (resourceItems != null) {
             for (RolloutImportResourceItem resource : resourceItems) {
-                resources.put(resource.getName(), this.decodeResourceContent(resource));
+                String name = resource.getName();
+                byte[] content = decodeResourceContent(resource);
+                if (resources.containsKey(name) && !Arrays.equals(resources.get(name), content)) {
+                    throw new ApiOwnershipException("Package resources named \"" + name + "\" have different contents. "
+                            + "Use distinct resource paths for each service.");
+                }
+                resources.put(name, content);
             }
         }
 
@@ -92,12 +104,11 @@ public class ImportConfigFactory {
         );
     }
 
-    private String decodeResourceContent(RolloutImportResourceItem resource) {
+    private byte[] decodeResourceContent(RolloutImportResourceItem resource) {
         String content = resource.getResourceContent();
         if (Boolean.TRUE.equals(resource.getEncoded())) {
-            byte[] decodedBytes = Base64.getDecoder().decode(content);
-            return new String(decodedBytes, StandardCharsets.UTF_8);
+            return Base64.getDecoder().decode(content);
         }
-        return content;
+        return content == null ? null : content.getBytes(StandardCharsets.UTF_8);
     }
 }
