@@ -88,9 +88,9 @@ public class JsonSessionStepLogger implements SessionStepLogger {
                 .and(append("domain_type",
                         logRecord.domainType() == null ? null : logRecord.domainType().name()))
                 .and(append("snapshot", logRecord.snapshotName()))
-                .and(append("element_id", logRecord.elementId()))
-                .and(append("parent_element_id", logRecord.parentElementId()))
-                .and(append("element_name", logRecord.elementName()))
+                .and(append("session_step_id", logRecord.elementId()))
+                .and(append("session_parent_step_id", logRecord.parentElementId()))
+                .and(append("session_step_name", logRecord.elementName()))
                 .and(append("session_log_details", details.name()))
                 .and(logExchangeMarkers.buildExchangeMarkers(
                         logRecord.bodyAfter(), logRecord.headersAfter(), logRecord.propertiesAfter()));
