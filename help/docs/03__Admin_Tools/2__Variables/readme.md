@@ -86,7 +86,7 @@ At the top of the table the following options are available:
   - ![delete](img/delete.svg) - deletes the variable(s), selected via checkbox.
   - ![cloud-download](img/cloud-download.svg) - exports variables, selected via checkbox. If no specific variables were selected before clicking, then system will export all of them at once.
   - ![cloud-upload](img/cloud-upload.svg) - opens pop-up, that allows to import variables.
-  - ![plus](img/plus.svg) - allows to add a new variable to the table.
+  - **Add Variable** - opens the dialog for adding a common variable.
 
 ### View Secured Variables
 Click "**Secured**" sub-tab in the menu on the right to open secured variables table, where next information and control elements are presented:
@@ -99,25 +99,27 @@ Click "**Secured**" sub-tab in the menu on the right to open secured variables t
   - ![refresh](img/sync.svg) - reloads the table.
   - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter secured variables by **Key**.
   - ![delete](img/delete.svg) - deletes the variable(s), selected via checkbox.
-  - ![plus](img/plus.svg) - allows to create a new secret.
+  - **Add Secret** - opens the dialog for creating a secret.
 
-Under each secret the following actions can be applied:
+Each secret row provides this action:
 * ![cloud-download](img/cloud-download.svg) - export secret as Helm Chart.
-* ![plus](img/plus.svg) - add variable.
 
-> ⚠️ This icon is disabled for the **default secret**, since adding new variables to it is no longer allowed.
+> ⚠️ The add-variable button is not shown for the **default secret**, because you cannot add variables to it.
 
 ### Create Secret
-To create a secret, which represents a **secured storage object in Kubernetes**, click "**Add Secret**" button marked with ![plus](img/plus.svg), specify the name and confirm operation with "**Create**" button.
-As the result of this operation, there will be new Secret created with a given name in Kubernetes. Secret's name must be specified in lower case, start with a letter and contain no special symbols besides "-", which could be used as a delimiter.
+To create a secret, which represents a **secured storage object in Kubernetes**, click **Add Secret**, enter its name, and click **Add**. The secret name must start with a lowercase ASCII letter and contain only lowercase ASCII letters, digits, and hyphens.
 
 > ⚠️ Never **ever** attempt to override or re-create secret with the name "*cip-secured-variables-v2*", as it is reserved for **default** secret name. Any improper actions with default secret may lead to data corruption or system malfunction.
 
 ### Create Variable
-To add new variable, click actions menu icon ![plus](img/plus.svg) for respective secret, specify variable name and value in the respective fields. Finally, press button **"Add"** on the widget.
+To add a common variable, click **Add Variable**. In the dialog, enter a name and, optionally, a value, then click **Add**.
+
+To add a secured variable, expand its secret and click ![Add variable](img/plus.svg) in the variable table header. Enter a name and, optionally, a value in the dialog, then click **Add**.
+
+With either table in its default order, a newly added variable appears first in the current list. Secured variable values remain masked.
 
 ### Edit Variable Value
-To edit variable value, hover the mouse over the value field, and click it, when you see icon ![edit](img/edit.svg). Type new value and press **```Enter```**.
+To edit a variable value, click the value field. Type the new value, then press **Enter** or click outside the field to save it. Press **Shift+Enter** to add a line break.
 
 ### Delete Variable
 To delete variable(s), select the suitable variables by checkbox near variable key (name) and press ![delete](img/delete.svg). To delete every variable from the secret, mark the secret with checkbox, click ![delete](img/delete.svg) and confirm operation (secret itself won't be removed).
