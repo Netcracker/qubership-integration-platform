@@ -264,3 +264,40 @@ func TestOpenCodeProgressIdentifiesTheLastTool(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenCodeShellProgress(t *testing.T) {
+	dir := t.TempDir()
+	p, err := newProgressRecorder(dir, ProgressOptions{Runtime: "opencode"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.finish("completed_unverified", 0)
+	w := progressWriter{recorder: p, stream: "stdout"}
+	event := func(line string) Progress {
+		t.Helper()
+		if _, err := w.Write([]byte(line + "\n")); err != nil {
+			t.Fatal(err)
+		}
+		return readProgress(t, filepath.Join(dir, "progress.json"))
+	}
+	active := event(`{"type":"tool_use","part":{"id":"call-1","tool":"shell","state":{"status":"running","input":{"command":"go test ./..."}}}}`)
+	if len(active.ActiveCommands) != 1 || active.ActiveCommands[0].Command != "go test ./..." {
+		t.Errorf("active commands = %+v, want go test", active.ActiveCommands)
+	}
+	got := event(`{"type":"tool_use","part":{"id":"call-1","tool":"shell","state":{"status":"completed","output":"failed","time":{"start":1000,"end":3000},"metadata":{"metadata":{"exit":7}}}}}`)
+	if c := got.LastCommand; c == nil || c.ID != "call-1" || c.Command != "go test ./..." || c.OutputExcerpt != "failed" || c.ExitCode == nil || *c.ExitCode != 7 || len(got.ActiveCommands) != 0 || c.StartedAt.UnixMilli() != 1000 || c.FinishedAt == nil || c.FinishedAt.UnixMilli() != 3000 {
+		t.Errorf("last command = %+v, active = %+v, want go test from 1000 to 3000 ms with exit 7", c, got.ActiveCommands)
+	}
+	background := event(`{"type":"tool_use","part":{"id":"call-2","tool":"shell","state":{"status":"completed","input":{"command":"npm test"},"time":{"start":4000,"end":4010},"metadata":{"metadata":{"status":"running","shellID":"sh_2"}}}}}`)
+	if len(background.ActiveCommands) != 1 || background.ActiveCommands[0].ID != "sh_2" || background.ActiveCommands[0].ExitCode != nil || background.LastCommand == nil || background.LastCommand.ID != "call-1" {
+		t.Errorf("background commands = %+v, last = %+v, want sh_2 running after call-1", background.ActiveCommands, background.LastCommand)
+	}
+	wait := event(`{"type":"background_wait","jobs":[{"kind":"shell","id":"sh_3"},{"kind":"subagent","id":"review"}]}`)
+	if len(wait.ActiveCommands) != 1 || wait.ActiveCommands[0].ID != "sh_3" {
+		t.Errorf("waiting for %+v, want only shell sh_3", wait.ActiveCommands)
+	}
+	next := event(`{"type":"step_start"}`)
+	if len(next.ActiveCommands) != 0 {
+		t.Errorf("active commands after wait = %+v, want no confirmed running shells", next.ActiveCommands)
+	}
+}

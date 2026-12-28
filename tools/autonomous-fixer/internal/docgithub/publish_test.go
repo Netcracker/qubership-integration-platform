@@ -390,7 +390,7 @@ func TestPublishNoChangeIsIdempotentForClosedIssue(t *testing.T) {
 	if a.commentCreates != 1 || a.prCreates != 0 || a.closeCalls != 0 || a.doneCalls != 1 || a.reviewRequests != 0 || a.project != "DONE" {
 		t.Fatalf("%+v", a)
 	}
-	const signature = "<sub>🤖 typesafe/jev-1.14 out=30 usd=0.0042</sub>"
+	const signature = "<sub>🤖 typesafe/jev-1.16 out=30 usd=0.0042</sub>"
 	body := a.comments[0].Body
 	if !strings.HasSuffix(body, "\n\n"+signature) || strings.Count(body, "<sub>🤖") != 1 {
 		t.Fatalf("Jev-only comment does not carry exactly one last-line signature: %s", body)
@@ -856,7 +856,7 @@ func TestDocsPRWaitsForMergeAndRecoversUncertainCreate(t *testing.T) {
 		t.Fatalf("expected one issue reference: %s", prBody)
 	}
 	const signature = "<sub>🤖 gpt-6.1-terra high out=60</sub>"
-	for _, part := range []string{"typesafe/jev-1.14 out=30 usd=0.0042", "gpt-6.1-sol in=60 cached=40 out=10", "gpt-6.1-terra in=120 cached=80 out=20"} {
+	for _, part := range []string{"typesafe/jev-1.16 out=30 usd=0.0042", "gpt-6.1-sol in=60 cached=40 out=10", "gpt-6.1-terra in=120 cached=80 out=20"} {
 		if strings.Count(prBody, part) != 1 || strings.Count(a.comments[0].Body, part) != 1 {
 			t.Errorf("missing or repeated model usage %q in %s", part, prBody)
 		}
@@ -1020,7 +1020,7 @@ func TestReconcileEditsTheSignedNoChangeCommentInPlace(t *testing.T) {
 	plan, _, _ := publicationFixture(t, false)
 	c, api := apiFixture(t, plan)
 	ctx := context.Background()
-	const signature = "<sub>🤖 typesafe/jev-1.14 out=30 usd=0.0042</sub>"
+	const signature = "<sub>🤖 typesafe/jev-1.16 out=30 usd=0.0042</sub>"
 	p := &publisher{client: c, plan: plan, state: Publication{
 		Decision: "no_change", Status: "publishing", CandidateDigest: "candidate", InitialIssueState: "closed",
 		IssueComment: "Help already describes the behavior.\n\n<sub>🤖 draft-model in=999</sub>", RunSignature: signature,

@@ -42,10 +42,10 @@ type EventReport struct {
 	MalformedLines                int
 	Usage                         *TokenUsage
 	StepUsage                     []json.RawMessage
+	SubagentCalls                 int `json:",omitempty"`
 }
 
-// ParseEvents describes runtime evidence, not task correctness. OpenCode 2.2.5 does not
-// emit its session.execution.succeeded event in run --format json output.
+// ParseEvents records CLI activity. A successful tool call can still leave work running in the background.
 func ParseEvents(reader io.Reader, runtime string) (EventReport, error) {
 	r := EventReport{Outcome: "unverified", CompactionObservability: "unavailable_from_cli_events", ContextOccupancyObservability: "unavailable_from_cli_events"}
 	if runtime != "codex" && runtime != "opencode" {
@@ -73,6 +73,7 @@ func ParseEvents(reader io.Reader, runtime string) (EventReport, error) {
 				} `json:"item"`
 				Part struct {
 					Type   string          `json:"type"`
+					Tool   string          `json:"tool"`
 					Text   string          `json:"text"`
 					Reason string          `json:"reason"`
 					Tokens json.RawMessage `json:"tokens"`
@@ -134,7 +135,11 @@ func ParseEvents(reader io.Reader, runtime string) (EventReport, error) {
 						if len(event.Part.Tokens) > 0 && string(event.Part.Tokens) != "null" {
 							r.StepUsage = append(r.StepUsage, append(json.RawMessage(nil), event.Part.Tokens...))
 						}
-					case "step_start", "reasoning", "tool_use", "background_wait", "retry":
+					case "tool_use":
+						if event.Part.Tool == "subagent" {
+							r.SubagentCalls++
+						}
+					case "step_start", "reasoning", "background_wait", "retry":
 					default:
 						known = false
 					}

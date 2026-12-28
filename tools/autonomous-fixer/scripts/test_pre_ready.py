@@ -263,21 +263,22 @@ class RecommendationTest(TriageFixture):
         self.assertIn("`diagnose` 56.0%, `ready` 43.0%", result)
         self.assertEqual(self._agreement()["jev_recommendation"], "uncertain")
 
-    def test_operator_prompt_reflects_the_lead_for_implementation(self):
+    def test_operator_prompt_uses_the_controller_decision(self):
         self.assess_snapshot("ready")
-        for ready, diagnose, expected in (
-            (0.69, 0.29, "Jev leans toward implementation. Confirm before assigning"),
-            (0.48, 0.50, "Engineer judgment needed"),
+        for lean, expected in (
+            (True, "Jev leans toward implementation. Confirm before assigning"),
+            (False, "Engineer judgment needed"),
         ):
-            with self.subTest(ready=ready):
+            with self.subTest(lean=lean):
                 self.write_report("uncertain")
                 report = pre_ready.read_json(self.root / "jev/report.json")
+                report["selection"]["leans_ready"] = lean
                 report["response"]["answers"] = {
                     "next_step": {
-                        "choice": "ready" if ready > diagnose else "diagnose",
+                        "choice": "ready",
                         "probabilities": {
-                            "ready": ready,
-                            "diagnose": diagnose,
+                            "ready": 0.74,
+                            "diagnose": 0.24,
                             "request_info": 0.01,
                             "uncertain": 0.01,
                         },

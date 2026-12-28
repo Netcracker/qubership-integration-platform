@@ -1,6 +1,6 @@
 # Engineering on GitHub Actions
 
-In `hosted` mode, the engineering worker runs OpenCode 2.2.6 on a GitHub runner and calls the configured models through OpenRouter. The author follows the [engineering guide](../../.apm/skills/fix-issue/engineering.md), edits the candidate checkout, runs product checks on the runner's kind cluster, and delegates source reviews in OpenCode. A separate job validates the candidate and publishes the PR. Local engineering runs use Codex. Jev runs separately for pre-ready triage and documentation review.
+In `hosted` mode, the engineering worker runs OpenCode 2.6.7 on a GitHub runner and calls the configured models through OpenRouter. The author follows the [engineering guide](../../.apm/skills/fix-issue/engineering.md), edits the candidate checkout, runs product checks on the runner's kind cluster, and delegates source reviews in OpenCode. A separate job validates the candidate and publishes the PR. Local engineering runs use Codex. Jev runs separately for pre-ready triage and documentation review.
 
 ## Repository setup
 
@@ -73,7 +73,16 @@ Start with one issue and check disk use, the preparation log, billed OpenRouter 
 
 Before each review the author refreshes the diff against the admitted commit, including new files, and gives the reviewer the paths to the diff and the original assignment. The reviewer reads both files and the relevant source. The author runs any product checks the reviewer requests.
 
-During **Run the author and reviewer**, the job logs the latest OpenCode event once a minute, with its UTC timestamp. A repeated timestamp means the worker has received no newer event. The log identifies recognized tools by name and indicates when a shell command is in progress.
+OpenCode runs reviews in the background. The author waits for all results before submitting `fixed`.
+For a fix with delegated reviews, the worker checks delivery in the original OpenCode session.
+An extra question sent to a busy reviewer shares the pending result. A new request after delivery starts another round.
+A failed, missing, or late review blocks publication. Check the reason in `result/report.json` in the hosted evidence.
+Use the author step's `provider-requests.json` to check for failed requests. The artifact excludes the private
+session history. The worker checks delivery and timing. The author decides how to address each finding.
+
+During **Run the author and reviewer**, the job logs the latest OpenCode event once a minute, with its UTC timestamp. A repeated timestamp means the worker has received no newer event. The log shows recognized tool names, including `shell`, `patch`, and `subagent`. A completed `subagent` call can mean the reviewer has just started. The log limits details to tracked file paths and recognized command names.
+
+OpenCode can report a foreground shell command only after it finishes. While the command runs, the log can still show `step_start`. For background commands, `running` means OpenCode started the job. A `background_wait` event lists the jobs OpenCode is waiting for. The next turn can start without an exit code for each job.
 
 The hosted author submits its decision through a local socket before returning its Markdown report. A verified fix uses `fixed`, a maintainer decision uses `needs-human` with a question, and a blocked check uses `blocked` with a reason. If OpenCode exits successfully without submitting a decision, the worker asks once in the same session for the result based on existing evidence.
 If an interactive form interrupts the engineering author (`unanswered-form`), the worker discards any submission from that turn and resumes the original session once. The author finishes pending checks and submits a fresh result, including any unresolved maintainer question.

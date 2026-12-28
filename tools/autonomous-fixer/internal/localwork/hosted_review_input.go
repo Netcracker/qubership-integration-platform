@@ -42,7 +42,9 @@ func (d *engineeringRun) startHostedReviewInput(ctx context.Context) (string, fu
 
 func hostedReviewInstructions(socket string) string {
 	return fmt.Sprintf(`
-Refresh the candidate diff immediately before each review. Finish the edits for this round and run the command below. In the message to qip-reviewer, include both absolute paths from the command output. Ask the reviewer to read both files and give it a focused review question. Refresh the diff again after a repair before requesting another review. Resolve any refresh error before delegating. The reviewer can read files and search source. Run any commands or product checks yourself and retain their results as evidence.
+Refresh the candidate diff immediately before each review. Finish the edits for this round and run the command below. In the message to qip-reviewer, include both absolute paths from the command output. Ask the reviewer to read both files and give it a focused review question. Refresh the diff again after a repair before requesting another review. Resolve any refresh error before delegating.
+
+OpenCode starts reviewers in the background. Wait for every review result before changing the diff or submitting fixed. Read each finding and resolve it. If a reviewer fails or returns no result, report the blocker. The reviewer can read files and search source. Run any commands or product checks yourself and retain their results as evidence.
 
 curl --noproxy '*' --fail-with-body --silent --show-error --unix-socket '%s' --data 'Refresh the candidate diff.' http://localhost/
 `, strings.ReplaceAll(socket, "'", "'\"'\"'"))
