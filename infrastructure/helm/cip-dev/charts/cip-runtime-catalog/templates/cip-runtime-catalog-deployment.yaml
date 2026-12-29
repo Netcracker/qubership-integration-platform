@@ -118,15 +118,15 @@ spec:
                 configMapKeyRef:
                   key: DEFAULT_SECRET_ENABLED
                   name: {{ .Release.Name }}-env
-            - name: CLASSIC_DEPLOY_ENABLED
+            - name: CIP_CLASSIC_DEPLOY_ENABLED
               valueFrom:
                 configMapKeyRef:
-                  key: CLASSIC_DEPLOY_ENABLED
+                  key: CIP_CLASSIC_DEPLOY_ENABLED
                   name: {{ .Release.Name }}-env
-            - name: MICRO_DEPLOY_ENABLED
+            - name: CIP_MICRO_DEPLOY_ENABLED
               valueFrom:
                 configMapKeyRef:
-                  key: MICRO_DEPLOY_ENABLED
+                  key: CIP_MICRO_DEPLOY_ENABLED
                   name: {{ .Release.Name }}-env
             - name: ENGINE_SERVICE_NAME
               value: {{ .Release.Name }}-engine
