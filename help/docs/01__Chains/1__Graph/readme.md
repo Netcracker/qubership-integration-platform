@@ -44,7 +44,7 @@ Please find the description for all available tools below:
 - ![rotate-right](img/rotate-right.svg) - change graph orientation (vertical/horizontal).
 - ![arrows-alt](img/arrows-alt.svg) - expand all existing containers in graph.
 - ![shrink](img/shrink.svg) - collapse all existing containers in graph.
-- ![insert-row-right](img/insert-row-right.svg) - expand/hide right panel. The panel is indented to edit chain graph by its text representation.
+- ![insert-row-right](img/insert-row-right.svg) - expand/hide right panel. The panel has tabs with the [list of elements](#view-table-with-added-elements) and the [exchange properties](#view-table-with-exchange-properties). In the web UI, it also has a tab with the read-only [text view](#open-chains-text-view) of the chain.
 - ![insert-row-left](img/insert-row-left.svg) - expand/hide left panel.
 - ![fullscreen](img/fullscreen.svg) ![Exit full screen icon](img/fullscreen-exit.svg) - switch between full screen and collapsed process view. **`⛔ Not available via the VS Code extension`**
 - ![compass](img/compass.svg) - hides or shows the minimap in the upper-right corner of the graph.
