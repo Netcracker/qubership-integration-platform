@@ -6,10 +6,6 @@
 # the shared config for secrets-outside-env) arrived in 1.13.0 and fails to load
 # here; that rule reports nothing on these workflows, so it needs no entry.
 rules:
-  dangerous-triggers:
-    ignore:
-      - cla.yaml
-      - pr-assigner.yaml
   # npm trusted publishing (OIDC) serves only registry.npmjs.org; these
   # workflows publish to GitHub Packages with GITHUB_TOKEN.
   use-trusted-publishing:

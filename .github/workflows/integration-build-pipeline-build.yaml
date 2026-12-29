@@ -18,7 +18,7 @@ jobs:
   build:
     permissions:
       contents: read
-      packages: write
+      packages: read
     uses: ./.github/workflows/_maven-module-build.yaml
     with:
       module: integration-build-pipeline
