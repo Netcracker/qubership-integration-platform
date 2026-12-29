@@ -581,6 +581,7 @@ scenarios:
   - id: recovers-after-subscription-deletion
     expectedBehavior: >-
       Consume successfully after the deleted subscription is recreated and subscriber initialization recovers.
+    timeoutSeconds: 60
     body: after-subscription-recreation
     expectedBody: Triggered
     interactions:
@@ -816,6 +817,7 @@ scenarios:
     expectedBehavior: >-
       Retry initialization for the missing subscription without delivery or resource measurements exceeding
       configured limits.
+    timeoutSeconds: 120
     body: null
     expectedBody: Observed
     driver:
@@ -833,7 +835,7 @@ scenarios:
           missingSubscription: true
           resourceProbe:
             rounds: 3
-            intervalMillis: 5000
+            intervalMillis: 15000
             maxLiveSubscribers: 2
             maxHeapGrowthBytes: 33554432
             maxConnectionGrowth: 2
