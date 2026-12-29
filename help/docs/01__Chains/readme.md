@@ -56,7 +56,7 @@ Each **chain** contains the following parameters in the table:
   - 🔵 **_Progressing_** - chain deployment is in progress on one or multiple engines. If status stays for long period of time, it may indicate that system awaits crucial data, specified within a chain (e.g. classifiers in MaaS).
   - 🔴 **_Failed_** - chain deployment failed on one or multiple engines.
   - 🟢 **_Deployed_** - chain is successfully deployed on all requested engines.
-- **Labels** - list of colored chain labels, unique within particular chain. It might contain **custom** labels, entered on the chain by user on the <ins>Web UI</ins> or **technical** labels, populated as part of the deployment via Samples Repository. **Technical** labels cannot be updated manually.
+- **Labels** - list of chain labels shown as tags, unique within particular chain. It might contain **custom** labels, entered on the chain by user on the <ins>Web UI</ins> or **technical** labels, populated as part of the deployment via Samples Repository. **Technical** labels cannot be updated manually.
 - **Modified At** - date of last chain modification.
 - **Modified By** - name of the user who modified the chain last.
 - **Actions menu** - list of operations accessed via the menu icon ![more](img/more.svg):
@@ -226,7 +226,7 @@ There is a table with the following columns:
 * ID - ID of the instruction;
 * Action - describes the exact instruction given to the specific entity;
 * Overridden By - contains ID of the chain that overrides the current one;
-* Labels - list of colored technical labels;
+* Labels - list of technical labels shown as tags;
 * Status - this field is available only after finishing import process and shows the status of imported entities. Available status:
   * **Ignored** - entity is ignored during the import.
   - **Overridden** - chain is successfully overridden by another one.

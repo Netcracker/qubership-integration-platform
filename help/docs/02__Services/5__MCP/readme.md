@@ -17,7 +17,7 @@ Table with MCP services is accessible by navigating to **Services** -> **MCP** t
 
 - **Name** - clickable name of the MCP service. When clicked, system navigates to respective entity.
 - **Identifier** - unique identifier of the MCP service.
-- **Labels** - list of colored labels of the MCP service, unique within particular entity.
+- **Labels** - list of labels shown as tags of the MCP service, unique within particular entity. Click the cell to add or remove **custom** labels. Press **`Enter`** or click outside the cell to save. **Technical** labels cannot be updated manually.
 - **Used by** - list of chains where the MCP service is used.
 - **Created At** - datetime of entity creation (hidden by default).
 - **Created By** - shows the user, who created an entity (hidden by default).
@@ -66,7 +66,7 @@ To create any service using VS Code Extension, follow the steps outlined below:
 Parameters tab contains the following information:
 - **Name** - mandatory service name.
 - **Description** - description of service.
-- **Labels** - list of colored labels of the service, specification group or specification, unique within particular entity of each type.
+- **Labels** - list of labels shown as tags of the service, specification group or specification, unique within particular entity of each type.
   It might contain **custom** labels, entered by user via Cloud Integration Platform UI or **technical** labels,
   populated as part of the **deployment via Samples Repository**. Custom labels can be added or removed clicking on the field.
   **Technical** labels cannot be updated manually.

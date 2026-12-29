@@ -34,7 +34,7 @@ Table with External services is accessible by navigating to **Services** → **E
 - **Source** - specifies the way specification was created. Possible values:
   - **Manual** - uploaded manually.
   - **Discovered** - added as the result of service discovery. This is only applicable to Inner Cloud Services.
-- **Labels** - list of colored labels of the service, specification group or specification, unique within particular entity of each type.
+- **Labels** - list of labels shown as tags of the service, specification group or specification, unique within particular entity of each type. Click the cell to add or remove **custom** labels. Press **`Enter`** or click outside the cell to save. **Technical** labels cannot be updated manually.
 - **Used By** - chains that use the service, specification group, or specification. A row with chains shows their number, such as "2 chains", and clicking it lists the chains. Each chain name opens its graph. A row that no chain uses shows "No chains".
 - **Created At** - datetime of entity creation.
 - **Created By** - shows the user, who created an entity.
@@ -69,7 +69,7 @@ Parameters tab contains the following information:
 - **Description** - description of service.
 - **Protocol** - service's integration protocol.
 - **Type** (read-only) - shows the service type. Available in the <ins>VS Code Extension</ins> only.
-- **Labels** - list of colored labels of the service, specification group or specification, unique within particular entity of each type.
+- **Labels** - list of labels shown as tags of the service, specification group or specification, unique within particular entity of each type.
   It might contain **custom** labels, entered by user via Cloud Integration Platform UI or **technical** labels,
   populated as part of the **deployment via Samples Repository**. Custom labels can be added or removed clicking on the field.
   **Technical** labels cannot be updated manually.
@@ -86,7 +86,7 @@ When service is clicked, the system shows the table with all specification group
 - **Source** - specifies the way specification was created. Possible values:
   - **Manual** - uploaded manually.
   - **Discovered** - added as the result of service discovery. This is only applicable to Inner Cloud Services.
-- **Labels** - list of colored labels of the specification group, unique within particular specification group.
+- **Labels** - list of labels shown as tags of the specification group or specification, unique within the specification group or specification. Click the cell to add or remove **custom** labels. Press **`Enter`** or click outside the cell to save. **Technical** labels cannot be updated manually.
 - **Used By** - expand, that contains the list of chains, where specification is being utilized. Each chain name under this expand is clickable and navigates to respective chain graph.
 - **Created At** - datetime of entity creation.
 - **Created By** - shows the user, who created an entity.
@@ -125,8 +125,7 @@ When particular specification group name is clicked, the system opens new page w
 - **Source** - specifies the way specification was created. Possible values:
   - **Manual** - uploaded manually.
   - **Discovered** - added as the result of service discovery. This is only applicable to Inner Cloud Services.
-- **Labels** - list of colored labels of the specification. Click the cell to add or remove **custom** labels, then
-  press **`Enter`** or click outside the cell to save. **Technical** labels cannot be updated manually.
+- **Labels** - list of labels shown as tags of the specification. Click the cell to add or remove **custom** labels. Press **`Enter`** or click outside the cell to save. **Technical** labels cannot be updated manually. Labels of operations shown under an expanded specification are read-only.
 - **Used By** - expand, that contains the list of chains, where specification is being utilized. Each chain name under this expand is clickable and navigates to respective chain graph.
 - **Method** - method of the operation, mentioned in the specification (GET, POST, etc.)
 - **URL** - operation path.
