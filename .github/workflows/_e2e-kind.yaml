@@ -48,13 +48,10 @@ on:
         required: false
         type: boolean
         default: false
-    secrets:
-      EMAIL_PASSWORD:
-        description: The SMTP password of vars.EMAIL_FROM
-        required: false
-      EMAIL_TO:
-        description: Comma-separated addresses to email the run to; empty sends no email, and pull-request sends none
-        required: false
+      prepare-email:
+        description: Save the report for the email job
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -81,14 +78,6 @@ jobs:
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
-
-      # Masks each address before any later step can print one, and fails here on a malformed
-      # entry. First after the checkout, so a run that fails while setting up still sends its email.
-      - name: Read the email recipients
-        id: recipients
-        env:
-          EMAIL_TO: ${{ secrets.EMAIL_TO }}
-        run: node e2e/support/email-recipients.mjs
 
       - name: Set up Java
         id: java
@@ -399,7 +388,7 @@ jobs:
       # Without a checkout there is no script to write the email.
       - name: Write the run email
         id: email
-        if: ${{ always() && steps.recipients.outputs.to != '' && !inputs.pull-request }}
+        if: ${{ always() && inputs.prepare-email && !inputs.pull-request && steps.checkout.outcome == 'success' }}
         env:
           JOB_STATUS: ${{ job.status }}
           GH_TOKEN: ${{ github.token }}
@@ -416,21 +405,17 @@ jobs:
           if [ "$JOB_STATUS" != success ]; then
             export FAILED_STEP="${FAILED_STEP:-a step the run page names}"
           fi
-          node e2e/support/run-email.mjs e2e/test-results >> "$GITHUB_OUTPUT"
+          mkdir -p e2e/test-results
+          node e2e/support/run-email.mjs e2e/test-results > e2e/test-results/subject
 
-      - name: Email the run
+      - name: Upload the run email
         if: ${{ always() && steps.email.outcome == 'success' }}
-        uses: netcracker/qubership-workflow-hub/actions/email-action@0eefd4976131d113c986281eed8bc642b6da303d # v2.8.1
-        env:
-          EMAIL_SMTP_HOST: ${{ vars.EMAIL_SMTP_HOST }}
-          EMAIL_SMTP_PORT: ${{ vars.EMAIL_SMTP_PORT }}
-          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
-          EMAIL_USERNAME: ${{ vars.EMAIL_FROM }}
-          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          to: ${{ steps.recipients.outputs.to }}
-          subject: ${{ steps.email.outputs.subject }}
-          body: file://${{ github.workspace }}/e2e/test-results/email.txt
-          html-body: file://${{ github.workspace }}/e2e/test-results/email.html
-          # The action runs html-body through showdown for any non-empty value, "false" included.
-          convert-markdown: ""
+          name: e2e-email-${{ github.run_attempt }}${{ env.ARTIFACT_SUFFIX }}
+          path: |
+            e2e/test-results/subject
+            e2e/test-results/email.txt
+            e2e/test-results/email.html
+          if-no-files-found: error
+          retention-days: 1

@@ -1,6 +1,5 @@
 /**
- * The recipients of the run email, from the comma-separated list in `EMAIL_TO`. `_e2e-kind.yaml`
- * runs it before the suite, so that no later step header or log line shows an address:
+ * Run this before delivery so later steps mask each address in the comma-separated `EMAIL_TO` list.
  *
  *     EMAIL_TO="a@example.com, b@example.com" node support/email-recipients.mjs
  *

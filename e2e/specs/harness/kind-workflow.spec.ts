@@ -13,8 +13,8 @@
  * nightly's history and email"); a dispatch falling back to `vars.EMAIL_TO` and a boolean
  * `email-to` ("a schedule mails vars.EMAIL_TO, a dispatch its email-to"); the email step without
  * the recipients gate and the action reading `EMAIL_TO` from `env` ("only a run with recipients is
- * mailed, and only to them"); the recipients read after the suite, and `secrets.EMAIL_TO` in the
- * suite's `env` ("the recipients are masked before any step can print them"); an address check that accepts `a@example`, `a b@example.com`, or `a@@example.com` ("the
+ * mailed, and only to them"), and the SMTP password passed to the suite;
+ * an address check that accepts `a@example`, `a b@example.com`, or `a@@example.com` ("the
  * address check refuses a malformed entry"); no mask commands, the entry in the error, and the
  * output written before the check ("the script masks every entry before it checks them"); the
  * start step after the root dependencies, a `kubectl` step between it and the suite, the suite
@@ -40,6 +40,7 @@ import { withEnv } from "../../support/with-env.js";
 const WORKFLOWS = path.join(repoRoot(), ".github", "workflows");
 const KIND = "_e2e-kind.yaml";
 const NIGHTLY = "e2e-k8s.yaml";
+const DELIVERY = "_e2e-email.yaml";
 const CALLERS = [NIGHTLY, "e2e-pr.yaml"];
 const SUFFIX = "${{ env.ARTIFACT_SUFFIX }}";
 const SCRIPT = path.join(repoRoot(), "e2e", "support", "email-recipients.mjs");
@@ -64,7 +65,7 @@ interface Job {
 interface Workflow {
   on: {
     workflow_dispatch?: { inputs: Record<string, { type?: string; default?: unknown }> };
-    workflow_call?: { inputs: Record<string, { required?: boolean; type?: string; default?: unknown }>; secrets: Record<string, unknown> };
+    workflow_call?: { inputs: Record<string, { required?: boolean; type?: string; default?: unknown }>; secrets?: Record<string, unknown> };
   };
   jobs: Record<string, Job>;
 }
@@ -103,9 +104,7 @@ test.describe("kind workflow", () => {
         expect(passed.filter((input) => !(input in call.inputs)), where).toEqual([]);
         const required = Object.entries(call.inputs).filter(([, input]) => input.required).map(([input]) => input);
         expect(required.filter((input) => !passed.includes(input)), where).toEqual([]);
-        // A called workflow gets no secret it is not handed, and `inherit` would hand it every one.
-        expect(job.secrets, where).not.toBe("inherit");
-        expect(Object.keys(job.secrets ?? {}).filter((secret) => !(secret in call.secrets)), where).toEqual([]);
+        expect(job.secrets, where).toBeUndefined();
         expect(job.permissions, where).toEqual({ actions: "read", contents: "read", packages: "read" });
       }
     }
@@ -117,7 +116,8 @@ test.describe("kind workflow", () => {
       const micro = laneMicroProjects(job).length ? ["micro-engine"] : [];
       expect([...build].sort(), name).toEqual([...ROLES, ...micro].sort());
     }
-    expect(Object.keys(callers(NIGHTLY)[0][1].secrets ?? {}), "the email steps need the password and the recipients").toEqual(["EMAIL_PASSWORD", "EMAIL_TO"]);
+    expect(call.secrets).toBeUndefined();
+    expect(JSON.stringify(kind())).not.toContain("EMAIL_PASSWORD");
   });
 
   test("the nightly runs the whole suite", () => {
@@ -127,34 +127,45 @@ test.describe("kind workflow", () => {
       workers: "${{ inputs.workers }}",
       "timeout-minutes": 180,
       "global-timeout": 140,
+      "prepare-email": "${{ github.event_name == 'schedule' && vars.EMAIL_TO != '' || inputs.email-to != '' }}",
     });
   });
 
-  // The recipients reach the called workflow as a secret: an input would show in the header of the
-  // step that masks it.
   test("a schedule mails vars.EMAIL_TO, a dispatch its email-to", () => {
-    const [[, nightly]] = callers(NIGHTLY);
-    const secrets = nightly.secrets as Record<string, string>;
-    expect(secrets.EMAIL_PASSWORD).toBe("${{ secrets.EMAIL_PASSWORD }}");
-    expect(secrets.EMAIL_TO).toBe("${{ github.event_name == 'schedule' && vars.EMAIL_TO || inputs.email-to }}");
-    expect(read(NIGHTLY).on.workflow_dispatch?.inputs["email-to"]).toMatchObject({ type: "string", default: "" });
-    expect(Object.keys(read(NIGHTLY).on.workflow_dispatch?.inputs ?? {})).not.toContain("email");
-    // A dispatch with an empty email-to then sends nothing, since the called workflow never reads vars.EMAIL_TO.
-    expect(fs.readFileSync(path.join(WORKFLOWS, KIND), "utf-8")).not.toContain("vars.EMAIL_TO");
+    const nightly = read(NIGHTLY);
+    expect(nightly.jobs.email).toMatchObject({
+      needs: "e2e",
+      uses: `./.github/workflows/${DELIVERY}`,
+      if: "${{ always() && (github.event_name == 'schedule' && vars.EMAIL_TO != '' || inputs.email-to != '') }}",
+      secrets: {
+        EMAIL_PASSWORD: "${{ secrets.EMAIL_PASSWORD }}",
+        EMAIL_TO: "${{ github.event_name == 'schedule' && vars.EMAIL_TO || inputs.email-to }}",
+      },
+    });
+    expect(nightly.on.workflow_dispatch?.inputs["email-to"]).toMatchObject({ type: "string", default: "" });
+    expect(JSON.stringify(read("e2e-pr.yaml"))).not.toContain(DELIVERY);
+  });
+
+  test("a failed suite still hands its email to the delivery job", () => {
+    expect(step("Write the run email").if).toContain("always() && inputs.prepare-email");
+    const upload = step("Upload the run email");
+    expect(upload.if).toBe("${{ always() && steps.email.outcome == 'success' }}");
+    const download = read(DELIVERY).jobs.send.steps?.find((each) => each.uses?.startsWith("actions/download-artifact@"));
+    expect(download?.with?.name).toBe(String(upload.with?.name).replace(SUFFIX, ""));
+    expect(download?.with).not.toHaveProperty("run-id");
   });
 
   test("only a run with recipients is mailed, and only to them", () => {
-    // "a pull request run skips the nightly's history and email" checks the !inputs.pull-request half.
-    expect(step("Write the run email").if).toContain("steps.recipients.outputs.to != ''");
-    const send = step("Email the run");
-    expect(send.if).toBe("${{ always() && steps.email.outcome == 'success' }}");
-    expect(send.with?.to).toBe("${{ steps.recipients.outputs.to }}");
-    // The action falls back to EMAIL_TO from env for an empty `to`.
-    expect(Object.keys(send.env ?? {})).not.toContain("EMAIL_TO");
+    const steps = read(DELIVERY).jobs.send.steps ?? [];
+    const send = steps.find((each) => each.name === "Email the run");
+    expect(send?.if).toBe("steps.recipients.outputs.to != ''");
+    expect(send?.with?.to).toBe("${{ steps.recipients.outputs.to }}");
+    expect(send?.env).not.toHaveProperty("EMAIL_TO");
+    expect(steps.filter((each) => JSON.stringify(each).includes("secrets.EMAIL_PASSWORD"))).toEqual([send]);
   });
 
   test("the recipients are masked before any step can print them", () => {
-    const steps = kindJob().steps ?? [];
+    const steps = read(DELIVERY).jobs.send.steps ?? [];
     const masking = steps.findIndex((each) => each.id === "recipients");
     expect(steps[masking]).toMatchObject({
       name: "Read the email recipients",
@@ -162,12 +173,8 @@ test.describe("kind workflow", () => {
       run: "node e2e/support/email-recipients.mjs",
     });
     expect(masking).toBe(steps.findIndex((each) => each.name === "Checkout") + 1);
-    const mentions = (each: Step) => JSON.stringify(each).includes("secrets.EMAIL_TO");
-    expect(steps.filter(mentions).map((each) => each.name)).toEqual(["Read the email recipients"]);
-    for (const name of ["Run the suite", "Write the run email", "Email the run"]) {
-      expect(masking, name).toBeLessThan(steps.findIndex((each) => each.name === name));
-    }
-    expect(JSON.stringify(kindJob().env ?? {})).not.toContain("EMAIL_TO");
+    expect(steps.filter((each) => JSON.stringify(each).includes("secrets.EMAIL_TO"))).toEqual([steps[masking]]);
+    expect(masking).toBeLessThan(steps.findIndex((each) => each.name === "Email the run"));
   });
 
   test("the address check refuses a malformed entry", () => {

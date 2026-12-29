@@ -1,0 +1,60 @@
+name: E2E report delivery
+
+on:
+  workflow_call:
+    secrets:
+      EMAIL_TO:
+        required: true
+      EMAIL_PASSWORD:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: e2e/support/email-recipients.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Read the email recipients
+        id: recipients
+        env:
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+        run: node e2e/support/email-recipients.mjs
+
+      - name: Download the run email
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: e2e-email-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/email
+
+      - name: Read the subject
+        id: email
+        run: |
+          IFS= read -r line < "$RUNNER_TEMP/email/subject"
+          printf 'subject=%s\n' "${line#subject=}" >> "$GITHUB_OUTPUT"
+
+      - name: Email the run
+        if: steps.recipients.outputs.to != ''
+        uses: netcracker/qubership-workflow-hub/actions/email-action@0eefd4976131d113c986281eed8bc642b6da303d # v2.8.1
+        env:
+          EMAIL_SMTP_HOST: ${{ vars.EMAIL_SMTP_HOST }}
+          EMAIL_SMTP_PORT: ${{ vars.EMAIL_SMTP_PORT }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+          EMAIL_USERNAME: ${{ vars.EMAIL_FROM }}
+          EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
+        with:
+          to: ${{ steps.recipients.outputs.to }}
+          subject: ${{ steps.email.outputs.subject }}
+          body: file://${{ runner.temp }}/email/email.txt
+          html-body: file://${{ runner.temp }}/email/email.html
+          # The action runs html-body through showdown for any non-empty value, "false" included.
+          convert-markdown: ""

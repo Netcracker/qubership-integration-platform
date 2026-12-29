@@ -446,9 +446,11 @@ An unzipped artifact takes its name from the file, and a second upload under one
 run number and the attempt are part of each file name.
 
 Every scheduled run, passed or failed, mails a report to the addresses in the repository variable
-`EMAIL_TO`. `support/run-email.mjs` writes it. The addresses reach `_e2e-kind.yaml` as a secret,
-and `support/email-recipients.mjs` masks each one in the log before the setup steps run. It fails
-the job when an entry is not an address, which needs one `@`, no spaces, and a dot in its domain.
+`EMAIL_TO`. `support/run-email.mjs` writes it. The suite uploads the subject, plain text, and HTML
+as an artifact that expires after one day. Only the separate delivery job receives the SMTP
+password and the recipient list. It runs `support/email-recipients.mjs` to mask the addresses in
+the log and check each one for a single `@`, no spaces, and a dot in the domain. An invalid
+address fails delivery.
 The subject opens with the verdict, such as
 `E2E nightly failed: 1 new, 1 still failing in api (main @ 7a393a8)`, and the inbox preview line
 holds the verdict sentence. The message is 600 px wide and names every status in
