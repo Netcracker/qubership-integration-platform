@@ -122,7 +122,19 @@ type ContractAdjustment struct {
 	Evidence []string `json:"evidence,omitempty"`
 }
 
+type PullRequestDraft struct {
+	BreakingChanges    string `json:"breaking_changes,omitempty"`
+	UserVisibleChanges string `json:"user_visible_changes,omitempty"`
+	Title              string `json:"title"`
+	Why                string `json:"why"`
+	What               string `json:"what"`
+	Verification       string `json:"verification"`
+	EndToEnd           string `json:"end_to_end"`
+	Reviewer           string `json:"reviewer,omitempty"`
+}
+
 type Report struct {
+	PullRequest         *PullRequestDraft      `json:"pull_request,omitempty"`
 	Warnings            []string               `json:"warnings,omitempty"`
 	Workflow            string                 `json:"workflow,omitempty"`
 	Summary             string                 `json:"summary,omitempty"`

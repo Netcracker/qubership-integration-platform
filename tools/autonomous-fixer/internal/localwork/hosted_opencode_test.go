@@ -18,6 +18,8 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/openrouterusage"
 )
 
+const fixedWithDraft = `{"outcome":"fixed","pull_request":{"title":"fix(schemas): Preserve boolean defaults","why":"Import dropped the default.","what":"Keep explicit false.","verification":"Command: npm test","end_to_end":"The module test exercises the importer.","reviewer":"fixture-secret"}}`
+
 const submitFixedFixture = `while [ "$1" != '--file' ]; do shift; done
 socket=$(sed -n "s/.*--unix-socket '\([^']*\)' --data-binary @- .*<<'RESULT'.*/\1/p" "$2")
 curl --silent --fail --noproxy '*' --unix-socket "$socket" --data '{"outcome":"fixed"}' http://localhost/ >/dev/null
@@ -28,6 +30,7 @@ func hostedOpenCodeFixture(t *testing.T) Config {
 	cfg := agentFixture(t)
 	cfg.Workflow = "fix-issue"
 	cfg.Hosted = true
+	cfg.AssignmentKind = "revision"
 	cfg.Profile = experimentruntime.Profile{Runtime: "opencode", Model: "openrouter/openai/gpt-6-luna", Effort: "high"}
 	cfg.ReviewProfile = &experimentruntime.Profile{Runtime: "opencode", Model: "openrouter/openai/gpt-6-luna", Effort: "xhigh"}
 	cfg.LoginFile, cfg.ModelCatalog = "", ""
@@ -36,6 +39,7 @@ func hostedOpenCodeFixture(t *testing.T) Config {
 
 func TestHostedFixIssueUsesOpenCodeAndDoesNotPassProviderKey(t *testing.T) {
 	cfg := hostedOpenCodeFixture(t)
+	cfg.AssignmentKind = "fix"
 	t.Setenv("OPENROUTER_API_KEY", "fixture-secret")
 	t.Setenv("GITHUB_TOKEN", "fixture-github-token")
 	t.Setenv("GH_ACCESS_TOKEN", "fixture-access-token")
@@ -55,7 +59,8 @@ case "$OPENCODE_CONFIG_CONTENT" in
 esac
 mkdir -p "$XDG_DATA_HOME"
 printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$XDG_DATA_HOME/native-config.json"
-` + submitFixedFixture + `printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Checked the patch. Sensitive markers fixture-secret, fixture-access-token, and fixture-project-token.\n\nPR title: fix(schemas): Preserve boolean defaults\n## Why\nImporting a chain dropped its false default.\n## What\nThe import preserves explicit false defaults.\n## How to verify\nCommand: npm test\nThe schema regression test passed.\nEnd-to-end decision: The module test exercises the importer.\n## For the reviewer\n\nOutcome: fixed"}}'
+printf 'verified change\n' > engine/code.txt
+` + strings.Replace(submitFixedFixture, `{"outcome":"fixed"}`, fixedWithDraft, 1) + `printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Checked the patch. Sensitive markers fixture-secret, fixture-access-token, and fixture-project-token."}}'
 `
 	if err := os.WriteFile(cfg.RuntimeBinary, []byte(script), 0700); err != nil {
 		t.Fatal(err)
@@ -88,11 +93,14 @@ printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$XDG_DATA_HOME/native-config.json"
 		strings.Contains(string(prompt), "Codex's native subagents") || !strings.Contains(string(prompt), "E2E_PROVISION=auto") ||
 		!strings.Contains(string(prompt), "run the same inputs on the base revision and the candidate") ||
 		!strings.Contains(string(prompt), "independently choose at least one supported input variant that the author's tests do not cover") ||
-		!strings.Contains(string(prompt), "## How to verify") || !strings.Contains(string(prompt), "End-to-end decision:") ||
-		!strings.Contains(report.Summary, "End-to-end decision: The module test exercises the importer.") {
+		!strings.Contains(string(prompt), `"pull_request"`) || !strings.Contains(string(prompt), `"end_to_end"`) {
 		t.Fatal(string(prompt), err)
 	}
+	if d := report.PullRequest; d == nil || d.Verification != "Command: npm test" || d.EndToEnd != "The module test exercises the importer." || d.Reviewer != "<REDACTED>" {
+		t.Fatalf("hosted draft = %+v, want the submitted checks and a redacted reviewer note", d)
+	}
 	for _, required := range []string{
+		`"breaking_changes"`, `"user_visible_changes"`,
 		"Refresh the candidate diff immediately before each review",
 		"the base reproduction and a healthy control fail at the same environment prerequisite",
 		"record both results as an environment failure",
@@ -259,6 +267,7 @@ func TestHostedFixIssueRejectsNonzeroExitAfterFixedOutcome(t *testing.T) {
 	t.Setenv("OPENROUTER_API_KEY", "fixture-secret")
 	script := `#!/bin/sh
 if [ "$1" = '--version' ]; then echo 'fixture runtime'; exit; fi
+printf 'test edit\n' > engine/code.txt
 ` + submitFixedFixture + `printf '%s\n' '{"type":"text","sessionID":"fixture","part":{"type":"text","messageID":"message","text":"Outcome: fixed"}}'
 printf '%s\n' '{"type":"error","sessionID":"fixture","error":{"type":"provider.rate-limit","status":429,"message":"private response"}}'
 exit 1

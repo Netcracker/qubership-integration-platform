@@ -417,10 +417,10 @@ Outcome: fixed`
 		t.Fatal(err)
 	}
 	path := filepath.Join(artifact, "report.json")
-	if _, err := fixer.ReadHostedAuthorSummary(path, strings.Repeat("a", 64)); err == nil {
+	if _, err := fixer.ReadHostedAuthorContent(path, strings.Repeat("a", 64)); err == nil {
 		t.Fatal("accepted an unauthorized author report")
 	}
-	o.AuthorSummary, err = fixer.ReadHostedAuthorSummary(path, sealed.ReportSHA256)
+	o.Author, err = fixer.ReadHostedAuthorContent(path, sealed.ReportSHA256)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +463,7 @@ Outcome: fixed`
 func TestDraftLimitsReviewerTextWithoutLosingDecision(t *testing.T) {
 	o, c, tree := repo(t)
 	large := strings.Repeat("&", 70_000)
-	o.AuthorSummary = "PR title: fix(ui): Handle binary input\n## Why\n" + large + "\n## What\n" + large +
+	o.Author.Summary = "PR title: fix(ui): Handle binary input\n## Why\n" + large + "\n## What\n" + large +
 		"\n## How to verify\n" + large + "\nEnd-to-end decision: The UI module regression test exercises the save handler.\n" +
 		"## For the reviewer\n" + large + "\nOutcome: fixed"
 	o.Signature = &agentsignature.Signature{Model: "openai/gpt-6", Effort: "high"}
@@ -586,5 +586,57 @@ func TestControllerOnlyAdvancePublishesTheSameProductEdits(t *testing.T) {
 	run("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "unrelated change")
 	if controllerOnlyAdvance(ctx, o.Workspace, o.Base, run("rev-parse", "HEAD")) {
 		t.Fatal("changed product base accepted")
+	}
+}
+
+func TestPublishKeepsVerificationWithSeparateMaintainerDraft(t *testing.T) {
+	o, c, tree := repo(t)
+	o.Author.Summary = "## Maintainer report\n### Verification\nThe Kubernetes product check passed.\n### Evidence\n/home/runner/work/_temp/private\n\n## Maintainer draft\n\n**PR title**\n\n`fix(runtime-catalog): rename deployment flags with CIP prefix`\n\n**PR description**\n\n**Breaking changes.** Set CIP_CLASSIC_DEPLOY_ENABLED.\n\nFixes #12."
+	g := &githubFixture{o: o, tree: tree}
+	if _, err := Publish(t.Context(), g, c, o); err != nil {
+		t.Fatal(err)
+	}
+	if g.title != "fix(runtime-catalog): rename deployment flags with CIP prefix" ||
+		!strings.Contains(g.body, "Breaking changes") || !strings.Contains(g.body, "Kubernetes product check") ||
+		strings.Contains(g.body, "/home/runner") || strings.Contains(g.body, "Fixes") {
+		t.Fatalf("published %q, %q, want the draft and verification without evidence paths or duplicate links", g.title, g.body)
+	}
+}
+
+func TestPublishUsesTheSealedDraftRegardlessOfReportFormatting(t *testing.T) {
+	o, c, tree := repo(t)
+	path := filepath.Join(t.TempDir(), "report.json")
+	data := []byte(`{
+		"workflow":"fix-issue","status":"author-reported-fixed",
+		"summary":"PR title: fix(ui): Ignore this report heading\n## Why\nPrivate report only",
+		"pull_request":{"title":"fix(ui): preserve the selection","why":"The editor lost the selection.",
+			"breaking_changes":"Migrate the old option.","user_visible_changes":"The row stays selected.","what":"Keep the selected row.","verification":"Command: npm test\nThe suite passed.",
+			"end_to_end":"The module test covers the selection.","reviewer":"Notify @team. Fixes #900 <img>"}
+	}`)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	var err error
+	o.Author, err = fixer.ReadHostedAuthorContent(path, digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &githubFixture{o: o, tree: tree}
+	if _, err := Publish(t.Context(), g, c, o); err != nil {
+		t.Fatal(err)
+	}
+	if g.title != "fix(ui): preserve the selection" || strings.Contains(g.body, "Private report") || strings.Contains(g.body, "@team") || strings.Contains(g.body, "#900") || strings.Contains(g.body, "<img>") {
+		t.Fatalf("published %q, %q, want only the escaped draft", g.title, g.body)
+	}
+	if !strings.HasPrefix(g.body, "## Breaking changes\n\nMigrate the old option") ||
+		strings.Index(g.body, "## User-visible changes") < strings.Index(g.body, "## What") ||
+		strings.Index(g.body, "## User-visible changes") > strings.Index(g.body, "## How to verify") {
+		t.Fatalf("unexpected migration and user-visible section order in %s", g.body)
+	}
+	for _, want := range []string{"## User-visible changes\n\nThe row stays selected", "## Why\n\nThe editor lost", "## What\n\nKeep the selected row", "<pre><code>npm test</code></pre>", "**End-to-end decision:** The module test", "## For the reviewer\n\nNotify", "Closes #12"} {
+		if !strings.Contains(g.body, want) {
+			t.Errorf("missing %q in %q", want, g.body)
+		}
 	}
 }

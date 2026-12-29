@@ -4,8 +4,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -48,11 +50,14 @@ type fixture struct {
 	annotation    string
 	pendingStatus bool
 	advanceBaseOn string
+	moveOnRetry   bool
 	moveOnRead    int
 	pullReads     int
 	lastDispatch  map[string]string
 	dispatches    int
 	retries       int
+	jobRetries    int
+	stepLog       string
 	failedAttempt int
 	loseDispatch  bool
 	dropDispatch  bool
@@ -87,7 +92,9 @@ func newFixture(t *testing.T) *fixture {
 		reviews: []reviewPayload{}, comments: []fixer.Comment{}, runs: []runRecord{}}
 	server := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(server.Close)
-	f.client, err = fixer.NewGitHubClient(repo.FullName, "test-token", server.Client(), server.URL)
+	httpClient := server.Client()
+	httpClient.Transport = logTransport{httpClient.Transport, f}
+	f.client, err = fixer.NewGitHubClient(repo.FullName, "test-token", httpClient, server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +154,9 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 		reply.CreatedAt = time.Now().UTC().Format(time.RFC3339)
 		reply.UpdatedAt = reply.CreatedAt
 		f.comments = append(f.comments, reply)
+		if f.moveOnRetry && strings.Contains(reply.Body, ":retry:72 -->") {
+			f.pr.Head.SHA = nextSHA
+		}
 		send(reply)
 	case "GET /actions/variables/AGENT_ENABLED":
 		send(map[string]string{"value": "true"})
@@ -185,7 +195,16 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 	case "GET /actions/runs/72":
 		send(fixer.WorkflowRun{ID: 72, HeadSHA: f.pr.Head.SHA, RunAttempt: f.failedAttempt, Status: "completed", Conclusion: f.check})
 	case "GET /actions/jobs/81":
-		send(map[string]any{"id": 81, "run_id": 72, "head_sha": f.pr.Head.SHA, "status": "completed", "conclusion": f.check})
+		job := map[string]any{"id": 81, "run_id": 72, "head_sha": f.pr.Head.SHA, "status": "completed", "conclusion": f.check}
+		if f.stepLog != "" {
+			job["steps"] = []map[string]any{{"number": 2, "name": "Run tests", "status": "completed", "conclusion": "failure"}}
+		}
+		send(job)
+	case "GET /actions/jobs/81/steps/2/logs":
+		http.Redirect(w, r, "https://logs.actions.githubusercontent.com/log", http.StatusFound)
+	case "POST /actions/jobs/81/rerun":
+		f.jobRetries++
+		w.WriteHeader(http.StatusCreated)
 	case "GET /check-runs/81/annotations":
 		send([]map[string]string{{"annotation_level": "failure", "message": f.annotation}})
 	case "POST /actions/runs/72/rerun-failed-jobs":
@@ -533,6 +552,19 @@ func TestDispatchedBatchReachesWorkerCheckpoint(t *testing.T) {
 	if err != nil || report.Status != "dispatched" {
 		t.Fatalf("dispatch = %+v, %v", report, err)
 	}
+	worker, _ := f.admitDispatched(report, 2)
+	ctx := t.Context()
+	if admitted, err := worker.OpenRevision(ctx); err != nil || admitted {
+		t.Fatalf("duplicate admission = %v, %v", admitted, err)
+	}
+	if second, err := f.reconcile(); err != nil || second.Status != "active" || f.dispatches != 1 {
+		t.Fatalf("second event = %+v, %v", second, err)
+	}
+}
+
+func (f *fixture) admitDispatched(report Report, wantFeedback int) (*hostedrevision.Controller, hostedrevision.Assignment) {
+	t := f.t
+	t.Helper()
 	ctx := t.Context()
 	cfg := hostedrevision.Config{
 		Client: f.client, Variables: f.client, Actor: f.bot.Login, TriggerActor: f.bot.Login,
@@ -552,15 +584,10 @@ func TestDispatchedBatchReachesWorkerCheckpoint(t *testing.T) {
 		t.Fatalf("assignment = %+v, %v", a, err)
 	}
 	a, checkpoint, err := worker.VerifyWork(ctx, a)
-	if err != nil || len(a.Feedback) != 2 || checkpoint.Contract.BaseSHA != headSHA || checkpoint.RevisionSHA256 == "" {
+	if err != nil || len(a.Feedback) != wantFeedback || checkpoint.Contract.BaseSHA != headSHA || checkpoint.RevisionSHA256 == "" {
 		t.Fatalf("checkpoint = %+v, %v", checkpoint, err)
 	}
-	if admitted, err := worker.OpenRevision(ctx); err != nil || admitted {
-		t.Fatalf("duplicate admission = %v, %v", admitted, err)
-	}
-	if second, err := f.reconcile(); err != nil || second.Status != "active" || f.dispatches != 1 {
-		t.Fatalf("second event = %+v, %v", second, err)
-	}
+	return worker, a
 }
 
 func TestStaleRevisionAsksToReconfirmAcceptedAndLateReviews(t *testing.T) {
@@ -605,5 +632,129 @@ func TestStaleRevisionForCurrentHeadDoesNotDispatchAgain(t *testing.T) {
 		"<!-- qip-agent-revision-result:v1 1:2:16:400:1:%s:stale:- -->", headSHA)})
 	if report, err := f.reconcile(); err != nil || report.Status != "unchanged" || len(f.comments) != 2 || f.dispatches != 0 {
 		t.Fatalf("same head follow-up = %+v, %v", report, err)
+	}
+}
+
+type logTransport struct {
+	http.RoundTripper
+	f *fixture
+}
+
+func (l logTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Host != "logs.actions.githubusercontent.com" {
+		return l.RoundTripper.RoundTrip(req)
+	}
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(l.f.stepLog))}, nil
+}
+
+const deployTimeout = `1) [k8s] › specs/k8s/http-sender-variable-url.spec.ts:26:3 › Service Call
+Error: seed chains the engine never reported DEPLOYED
++ "service-caller (no runtime state at all)"
+- Timeout 61000ms exceeded while waiting on the predicate
+at waitForDeployed (/runner/e2e/support/corpus.ts:449:6)`
+
+func (f *fixture) reviewedFailure(status string) {
+	f.t.Helper()
+	f.check = "failure"
+	report, err := f.reconcile()
+	if err != nil || report.Status != "dispatched" || len(report.Failures) != 1 || f.dispatches != 1 || len(f.comments) != 1 || f.retries != 0 || f.jobRetries != 0 {
+		f.t.Fatalf("initial failure = %+v, %v, dispatches=%d, comments=%d, want one revision before retry", report, err, f.dispatches, len(f.comments))
+	}
+	worker, a := f.admitDispatched(report, 1)
+	if len(a.FailureKeys) != 1 || a.FailureKeys[0] != report.Failures[0].Key || a.Feedback[0].URL != report.Failures[0].URL {
+		f.t.Fatalf("admitted feedback = %+v, want %v", a.Feedback, report.Failures)
+	}
+	if err := worker.ReportOutcome(f.t.Context(), a, hostedrevision.Result{Status: status, Summary: "The scenario passed twice."}, nil); err != nil {
+		f.t.Fatal(err)
+	}
+	f.runs[0].Status, f.runs[0].Conclusion = "completed", "success"
+}
+
+func TestNoChangeRetriesOnlyTheVerifiedDeploymentJobOnce(t *testing.T) {
+	f := newFixture(t)
+	f.stepLog = "##[error]  " + deployTimeout + "\n" + deployTimeout
+	f.reviewedFailure("no-change")
+	report, err := f.reconcile()
+	if err != nil || f.jobRetries != 1 || f.retries != 0 || f.dispatches != 1 || len(report.RetryRuns) != 1 || report.RetryRuns[0] != 72 {
+		t.Fatalf("recheck = %+v, %v, job retries = %d, workflow retries = %d", report, err, f.jobRetries, f.retries)
+	}
+	if _, err = f.reconcile(); err != nil || f.jobRetries != 1 {
+		t.Fatalf("replay retried job %d times, error %v", f.jobRetries, err)
+	}
+	f.failedAttempt = 2
+	if again, err := f.reconcile(); err != nil || f.jobRetries != 1 || f.dispatches != 1 || len(again.Human) == 0 {
+		t.Fatalf("second failure = %+v, %v, want maintainer diagnosis", again, err)
+	}
+}
+
+func TestNoChangeSkipsUnverifiedOrOutdatedJob(t *testing.T) {
+	for _, tc := range []struct {
+		name, status string
+		change       func(*fixture)
+	}{
+		{"assertion", "no-change", func(f *fixture) { f.stepLog = strings.Split(deployTimeout, "\n")[0] + "\nExpected 200, got 500" }},
+		{"unconfirmed deployment", "no-change", func(f *fixture) { f.stepLog = strings.Replace(deployTimeout, "no runtime state at all", "ERROR", 1) }},
+		{"blocked revision", "blocked", func(f *fixture) {}},
+		{"another attempt", "no-change", func(f *fixture) { f.failedAttempt = 2 }},
+		{"changed head", "no-change", func(f *fixture) { f.pr.Head.SHA = nextSHA }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.stepLog = deployTimeout
+			f.reviewedFailure(tc.status)
+			tc.change(f)
+			report, err := f.reconcile()
+			if err != nil || f.jobRetries != 0 || f.retries != 0 {
+				t.Fatalf("recheck = %+v, %v, job retries = %d, workflow retries = %d", report, err, f.jobRetries, f.retries)
+			}
+		})
+	}
+}
+
+func TestChangedHeadAfterRetryNoteStopsTheJobRetry(t *testing.T) {
+	f := newFixture(t)
+	f.stepLog = deployTimeout
+	f.reviewedFailure("no-change")
+	f.moveOnRetry = true
+	report, err := f.reconcile()
+	if err != nil || report.Status != "stale" || f.pr.Head.SHA != nextSHA || f.jobRetries != 0 || f.retries != 0 {
+		t.Fatalf("head=%s, follow-up=%+v, %v, job retries=%d, run retries=%d, want stale after head change", f.pr.Head.SHA, report, err, f.jobRetries, f.retries)
+	}
+}
+
+func TestRepeatedDeploymentFailureAndNewFailure(t *testing.T) {
+	f := newFixture(t)
+	f.stepLog = deployTimeout
+	f.reviewedFailure("no-change")
+	if _, err := f.reconcile(); err != nil || f.jobRetries != 1 {
+		t.Fatalf("first job retries=%d, %v, want one", f.jobRetries, err)
+	}
+	f.failedAttempt = 2
+	f.stepLog += "\n2) [k8s] › specs/k8s/http-sender-variable-url.spec.ts:25:3 › GraphQL Sender\nExpected a successful result."
+	r, err := f.reconcile()
+	if err != nil || f.jobRetries != 1 || f.dispatches != 2 || len(r.Failures) != 1 || !strings.Contains(r.Failures[0].Excerpt, ":25:3") {
+		t.Fatalf("second observation=%+v, %v, retries=%d, dispatches=%d, want a revision only for the new failure", r, err, f.jobRetries, f.dispatches)
+	}
+	if len(r.Human) != 1 || !strings.Contains(r.Human[0], ":26:3") || !slices.ContainsFunc(f.comments, func(c fixer.Comment) bool { return strings.Contains(c.Body, "CI needs a maintainer check") }) {
+		t.Errorf("repeat diagnostics=%v, want a maintainer comment with the original location", r.Human)
+	}
+}
+
+func TestDeploymentRetryRequiresOnlyMissingRuntimeState(t *testing.T) {
+	for _, tc := range []struct{ name, log string }{
+		{"engine rejected another chain", strings.Replace(deployTimeout, "+ \"service-caller", `+ "graphql (FAILED: route creation failed)"
++ "service-caller`, 1)},
+		{"other case at same location", deployTimeout + "\n2) [k8s] › specs/k8s/http-sender-variable-url.spec.ts:26:3 › Another case\nExpected 200"},
+		{"unrelated earlier log line", "no runtime state at all\n" + strings.Replace(deployTimeout, "no runtime state at all", "FAILED", 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.stepLog = tc.log
+			f.reviewedFailure("no-change")
+			report, err := f.reconcile()
+			if err != nil || len(report.Human) != 1 || f.jobRetries != 0 || f.retries != 0 || f.dispatches != 1 {
+				t.Fatalf("follow-up=%+v, %v, job retries=%d, workflow retries=%d, want manual diagnosis", report, err, f.jobRetries, f.retries)
+			}
+		})
 	}
 }

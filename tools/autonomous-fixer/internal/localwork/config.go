@@ -32,6 +32,7 @@ type DocumentationTriage struct {
 }
 
 type Config struct {
+	AssignmentKind        AssignmentKind                   `json:"assignment_kind,omitempty"`
 	Workflow              string                           `json:"workflow,omitempty"`
 	Hosted                bool                             `json:"hosted,omitempty"`
 	ReviewParallelism     int                              `json:"review_parallelism,omitempty"`
@@ -127,6 +128,11 @@ func prepareEngineering(ctx context.Context, cfg Config) (*engineeringRun, error
 		return nil, fmt.Errorf("documentation triage requires a documentation task")
 	}
 	if cfg.Hosted {
+		switch cfg.AssignmentKind {
+		case initialFix, prRevision, ciRevision:
+		default:
+			return nil, fmt.Errorf("hosted engineering requires a fix, revision or ci-revision assignment")
+		}
 		if cfg.ReviewProfile == nil {
 			return nil, fmt.Errorf("hosted engineering requires a review_profile")
 		}

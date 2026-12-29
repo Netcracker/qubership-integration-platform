@@ -228,7 +228,8 @@ packet. A reopened issue invalidates a plan prepared while it was closed.
 starts assessment. When only supplementary retrieval is incomplete, Jev can classify a verified diff of up to
 128 KiB (131072 bytes) with a usable current help page or excerpt. The request includes the retrieval
 limitations. A confident positive result can start a documentation draft. A confident negative result can close the issue when the only limitation is a missing source-to-help mapping.
-When the 20-page limit prevents the search from following an eligible local link to an existing page, a confident `internal_only` or `outside_help_scope` decision can also close the issue if the full implementation diff and selected help pages are available and any other gaps are missing source-to-help mappings.
+With the full implementation diff and selected help pages available, a confident `internal_only` or `outside_help_scope` decision can also close the issue if the search reaches the 20-page limit for local links.
+For changes confined to `tools/autonomous-fixer/` and its `agent-*` workflows, the same rule covers file count and remaining byte limits on automatically selected sources. Both cases allow missing source-to-help mappings. See [Jev routing](JEV.md) for the exact scope.
 For other supplementary gaps, automatic closure requires every changed path to be one of the following: files under `.github/workflows/`,
 `.github/release-drafter-config.yml`, or `scripts/build-bom.sh`. Completed output includes an immutable feedback
 record. A result that still needs an owner decision is preserved as an unresolved run and cannot publish

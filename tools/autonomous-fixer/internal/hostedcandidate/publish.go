@@ -23,7 +23,7 @@ type Options struct {
 	Issue, Run, Attempt                        int64
 	Scope                                      []string
 	Signature                                  *agentsignature.Signature
-	AuthorSummary                              string
+	Author                                     fixer.HostedAuthorContent
 	Screenshots                                func(context.Context) string
 }
 type Published struct {
@@ -243,7 +243,7 @@ func Publish(ctx context.Context, api API, c Candidate, o Options) (Published, e
 		if _, err = eligible(ctx, api, o); err != nil {
 			return out, err
 		}
-		title, body := draftFromAuthor(o.AuthorSummary, title)
+		title, body := draftFromAuthor(o.Author, title)
 		if o.Screenshots != nil {
 			body += o.Screenshots(ctx)
 		}

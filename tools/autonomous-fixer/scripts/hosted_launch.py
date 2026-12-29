@@ -73,6 +73,7 @@ def assignment_config(
         "profile": profile(settings),
         "review_profile": profile(settings, review=True),
         "task_id": issue["task_id"],
+        "assignment_kind": issue["assignment_kind"],
         "environment_id": runner["environment_id"],
         "environment": environment,
     }

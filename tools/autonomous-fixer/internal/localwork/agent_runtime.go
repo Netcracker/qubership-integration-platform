@@ -28,6 +28,8 @@ type engineeringRun struct {
 	authorArchive        string
 	reviewRefreshSocket  string
 	reviewCalls          int
+	callsBeforeRecovery  int
+	reviewFailure        failedReview
 	providerTrace        openrouterusage.Trace
 }
 
@@ -57,8 +59,18 @@ func (d *engineeringRun) author(ctx context.Context, input workcycle.AgentAuthor
 	var stop func()
 	var submittedAtMillis int64
 	if submission != nil {
-		socket, closeSocket, err := startAuthorHelper(ctx, func(ctx context.Context, n int, payload string) (string, error) {
-			reply, err := submission.accept(ctx, n, payload)
+		socket, closeSocket, err := startAuthorHelper(ctx, func(ctx context.Context, _ int, payload string) (string, error) {
+			reply, err := submission.accept(payload, d.Config.AssignmentKind)
+			if err == nil && submission.Outcome == "fixed" && !d.Config.AssignmentKind.needsDraft() {
+				status, readErr := git(ctx, d.Config.Workspace, "status", "--porcelain", "--untracked-files=normal")
+				if readErr != nil || len(status) == 0 {
+					*submission = hostedSubmission{}
+					if readErr != nil {
+						return "", fmt.Errorf("could not check the revision checkout")
+					}
+					return "", fmt.Errorf("fixed requires a patch. For a verified unchanged head, submit no-change with evidence. Otherwise submit blocked")
+				}
+			}
 			if err == nil {
 				submittedAtMillis = time.Now().UnixMilli()
 			}
@@ -71,7 +83,7 @@ func (d *engineeringRun) author(ctx context.Context, input workcycle.AgentAuthor
 		if d.authorSessionID == "" {
 			prompt += hostedReviewInstructions(d.reviewRefreshSocket)
 		}
-		prompt += hostedSubmissionInstructions(socket)
+		prompt += hostedSubmissionInstructions(socket, d.Config.AssignmentKind)
 	}
 	priorSession := d.authorSessionID
 	priorArchive := d.authorArchive
@@ -81,10 +93,8 @@ func (d *engineeringRun) author(ctx context.Context, input workcycle.AgentAuthor
 		if err == experimentruntime.ErrNoAssistantText && submission.Outcome != "fixed" {
 			err = nil
 		}
-		if err == nil && submission.Outcome == "fixed" && d.reviewCalls > 0 {
-			if reviewErr := d.checkHostedReviews(ctx, home, submittedAtMillis); reviewErr != nil {
-				*submission = hostedSubmission{Outcome: "blocked", Reason: reviewErr.Error() + ". Check report.json and the author step's provider-requests.json in the hosted evidence before retrying."}
-			}
+		if err == nil {
+			d.verifyReviewOutcome(ctx, home, submission, submittedAtMillis, priorSession == "")
 		}
 		if submission.Outcome != "" && err == nil {
 			receipt := map[string]string{"outcome": submission.Outcome}

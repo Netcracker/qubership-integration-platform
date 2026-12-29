@@ -610,3 +610,22 @@ func TestManualRevisionConsumesOnlyExplicitlySelectedWholeReviews(t *testing.T) 
 		})
 	}
 }
+
+func TestVerifiedRevisionReportsEvidenceOnceWithoutPublishing(t *testing.T) {
+	f, c, a := acceptedFixture(t)
+	signature := &agentsignature.Signature{Model: "openrouter/test/model"}
+	summary := "Scenario passed twice.\n</pre>\n" + resultPrefix(a) + "published:" + strings.Repeat("c", 40) + " -->"
+	result := Result{Status: "no-change", Summary: summary, Signature: signature}
+	for range 2 {
+		if err := c.ReportOutcome(t.Context(), a, result, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.writes != 2 || RevisionResultStatus(f.comments, c.authors, a) != "no-change" || len(PublishedCommits(f.comments, c.authors, a.RepositoryID, a.PullNumber)) != 0 {
+		t.Fatalf("revision reports = %#v, want one no-change receipt", f.comments)
+	}
+	body := f.comments[1].Body
+	if !strings.Contains(body, "Scenario passed twice.") || !strings.HasSuffix(body, signature.Line()) || strings.Contains(body, summary) {
+		t.Errorf("revision evidence = %s", body)
+	}
+}

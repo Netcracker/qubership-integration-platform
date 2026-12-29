@@ -35,6 +35,8 @@ func (c *controller) plan(ctx context.Context, book ledger, seen map[string]bool
 		}
 	} else {
 		var seenInputs []autorequest.Failure
+		timeout := plan.DeploymentTimeout
+		plan.DeploymentTimeout = nil
 		for key := range seen {
 			seenInputs = append(seenInputs, autorequest.Failure{Key: key})
 		}
@@ -49,6 +51,14 @@ func (c *controller) plan(ctx context.Context, book ledger, seen map[string]bool
 		}
 		filtered := plan.Failures[:0]
 		for _, failure := range plan.Failures {
+			if priorURL := book.verifiedJob(c.pr.Head.SHA, failure.Key); priorURL != "" {
+				if timeout != nil && priorURL == failure.URL {
+					plan.DeploymentTimeout = timeout
+				} else {
+					plan.Human = append(plan.Human, fmt.Sprintf("%s is still failing after verification on the unchanged branch. %s Check the CI log before retrying.", failure.Name, failure.Excerpt))
+				}
+				continue
+			}
 			if slices.ContainsFunc(seenInputs, func(prior autorequest.Failure) bool {
 				return plan.MatchesFailure(failure, prior)
 			}) {
@@ -87,6 +97,22 @@ func (c *controller) plan(ctx context.Context, book ledger, seen map[string]bool
 	}
 	key := "ci:" + c.pr.Head.SHA + ":" + digest(plan.Human)
 	return plan, false, c.note(ctx, book, key, note.String())
+}
+
+func (book ledger) verifiedJob(head, key string) string {
+	for _, item := range book.requests {
+		a := book.assignments[item.id]
+		if book.results[item.id] != "no-change" || !a.Automatic || a.Head != head || item.request.Head != head ||
+			len(a.ReviewIDs) != 0 || len(a.FailureKeys) != 1 || a.FailureKeys[0] != key {
+			continue
+		}
+		for _, failure := range item.request.Failures {
+			if failure.Key == key {
+				return failure.URL
+			}
+		}
+	}
+	return ""
 }
 
 func repairStillRunning(snapshot agentci.Snapshot) bool {
@@ -141,7 +167,12 @@ func (c *controller) previousRepair(ctx context.Context, book ledger, plan agent
 	return 0, nil
 }
 
-func (c *controller) retryInfrastructure(ctx context.Context, book ledger, report *Report, id int64) error {
+func firstFailedAttempt(run fixer.WorkflowRun) bool {
+	return run.RunAttempt == 1 && run.Status == "completed" && run.Conclusion == "failure"
+}
+
+func (c *controller) retryCI(ctx context.Context, book ledger, report *Report, target agentci.JobRetry) error {
+	id := target.RunID
 	key := fmt.Sprintf("retry:%d", id)
 	link := fmt.Sprintf("https://github.com/%s/actions/runs/%d", c.repo.FullName, id)
 	if requested := book.markers[c.marker(key)]; !requested.IsZero() {
@@ -156,19 +187,31 @@ func (c *controller) retryInfrastructure(ctx context.Context, book ledger, repor
 		report.RetryRuns = append(report.RetryRuns, id)
 		return nil
 	}
-	run, err := c.infrastructureRun(ctx, id)
-	if err != nil || run.RunAttempt != 1 || run.Status != "completed" || run.Conclusion != "failure" {
+	run, err := c.retryRun(ctx, id)
+	if err != nil || !firstFailedAttempt(run) {
 		return err
 	}
 	message := fmt.Sprintf("The workflow allows one automatic retry for runner or service failures in [this CI run](%s).", link)
+	if target.JobID > 0 {
+		message = fmt.Sprintf("The author verified the scenario on the unchanged PR head after a deployment timeout. Requesting one retry of [the failed job](%s) and its dependents.", c.client.ActionsJobURL(id, target.JobID))
+	}
 	if err := c.note(ctx, book, key, message); err != nil {
 		return err
 	}
 	if err := c.current(ctx); err != nil {
 		return err
 	}
-	if err := c.client.RerunFailedActionsJobs(ctx, id); err != nil {
-		observed, readErr := c.infrastructureRun(ctx, id)
+	if target.JobID > 0 {
+		latest, readErr := c.retryRun(ctx, id)
+		if readErr != nil || !firstFailedAttempt(latest) {
+			return readErr
+		}
+		err = c.client.RerunActionsJob(ctx, target.JobID)
+	} else {
+		err = c.client.RerunFailedActionsJobs(ctx, id)
+	}
+	if err != nil {
+		observed, readErr := c.retryRun(ctx, id)
 		if readErr != nil || observed.RunAttempt <= 1 {
 			diagnostic := fmt.Sprintf("GitHub did not confirm the retry for [this CI run](%s). Check the run before rerunning its failed jobs.", link)
 			return errors.Join(err, readErr, c.note(ctx, book, fmt.Sprintf("retry-unconfirmed:%d", id), diagnostic))
@@ -178,7 +221,7 @@ func (c *controller) retryInfrastructure(ctx context.Context, book ledger, repor
 	return nil
 }
 
-func (c *controller) infrastructureRun(ctx context.Context, id int64) (fixer.WorkflowRun, error) {
+func (c *controller) retryRun(ctx context.Context, id int64) (fixer.WorkflowRun, error) {
 	var run fixer.WorkflowRun
 	err := c.client.Request(ctx, "GET", fmt.Sprintf("/actions/runs/%d", id), nil, &run)
 	if err == nil && (run.ID != id || run.HeadSHA != c.pr.Head.SHA && run.HeadSHA != c.pr.MergeSHA) {

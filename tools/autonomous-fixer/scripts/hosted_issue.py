@@ -246,8 +246,11 @@ def snapshot(
     task += f"\n## Issue title and description\n\n{requirements}\n"
     task += comments
     task += answers
+    assignment_kind = "fix"
     if revision is not None:
         task += render_revision(revision, checkpoint, repository)
+        has_ci = any(item.get("kind") == "ci" for item in revision["feedback"])
+        assignment_kind = "ci-revision" if has_ci else "revision"
     if answers:
         write_json(directory / "answers.json", checkpoint["answers"])
     if records:
@@ -262,6 +265,7 @@ def snapshot(
             "number": issue_number,
             "base_sha": contract["baseSha"],
             "task_id": checkpoint["taskId"],
+            "assignment_kind": assignment_kind,
             "scope_paths": scope_paths,
         },
     )

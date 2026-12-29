@@ -19,7 +19,7 @@ func TestExitReflectsReportedOutcome(t *testing.T) {
 }
 
 func TestNativeAuthorReportIsACompletedInvocationWithoutVerification(t *testing.T) {
-	for status, success := range map[string]bool{"author-reported-fixed": true, "author-reported": false, "needs-human": false, "blocked": false} {
+	for status, success := range map[string]bool{"author-reported-fixed": true, "no-change": true, "author-reported": false, "needs-human": false, "blocked": false} {
 		var out bytes.Buffer
 		report := workcycle.Report{Workflow: "fix-issue", Status: status}
 		if err := finish(&out, report, nil); (err == nil) != success || report.Successful() {

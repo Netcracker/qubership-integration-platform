@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
 
 const MaxHostedCandidateBytes = 24 * 1024 * 1024
@@ -137,10 +138,11 @@ func ReadHostedFile(path string, limit int64) ([]byte, error) {
 }
 
 type hostedAuthorReport struct {
-	Workflow string `json:"workflow"`
-	Status   string `json:"status"`
-	Summary  string `json:"summary"`
-	Error    string `json:"error"`
+	HostedAuthorContent
+	Candidate workcycle.Snapshot `json:"candidate"`
+	Workflow  string             `json:"workflow"`
+	Status    string             `json:"status"`
+	Error     string             `json:"error"`
 }
 
 func readHostedAuthorReport(path string) (hostedAuthorReport, string, error) {
@@ -152,22 +154,27 @@ func readHostedAuthorReport(path string) (hostedAuthorReport, string, error) {
 	if err := json.Unmarshal(report, &result); err != nil {
 		return result, "", err
 	}
-	if result.Workflow != "fix-issue" || !contains([]string{"author-reported-fixed", "needs-human", "blocked"}, result.Status) || strings.TrimSpace(result.Summary) == "" || result.Error != "" {
+	if result.Workflow != "fix-issue" || !contains([]string{"author-reported-fixed", "no-change", "needs-human", "blocked"}, result.Status) || strings.TrimSpace(result.Summary) == "" || result.Error != "" {
 		return result, "", fmt.Errorf("the worker report has no usable author outcome")
 	}
 	hash := sha256.Sum256(report)
 	return result, hex.EncodeToString(hash[:]), nil
 }
 
-func ReadHostedAuthorSummary(path, expectedDigest string) (string, error) {
+type HostedAuthorContent struct {
+	Summary     string                      `json:"summary"`
+	PullRequest *workcycle.PullRequestDraft `json:"pull_request,omitempty"`
+}
+
+func ReadHostedAuthorContent(path, expectedDigest string) (HostedAuthorContent, error) {
 	report, digest, err := readHostedAuthorReport(path)
 	if err != nil {
-		return "", err
+		return HostedAuthorContent{}, err
 	}
 	if digest != expectedDigest || report.Status != "author-reported-fixed" {
-		return "", fmt.Errorf("the author report differs from the authorized fixed result")
+		return HostedAuthorContent{}, fmt.Errorf("the author report differs from the authorized fixed result")
 	}
-	return report.Summary, nil
+	return report.HostedAuthorContent, nil
 }
 
 func SealHostedResult(checkpoint Checkpoint, dir string) (HostedResult, error) {
@@ -181,6 +188,14 @@ func SealHostedResult(checkpoint Checkpoint, dir string) (HostedResult, error) {
 	}
 	sealed.Outcome, sealed.Summary = result.Status, result.Summary
 	sealed.ReportSHA256 = digest
+	if result.Status == "no-change" {
+		if !digestPattern.MatchString(checkpoint.RevisionSHA256) || result.PullRequest != nil || !digestPattern.MatchString(result.Candidate.ID) || len(result.Candidate.ChangedPaths) != 0 {
+			return sealed, fmt.Errorf("no-change requires an unchanged PR revision")
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "candidate.json")); !os.IsNotExist(err) {
+			return sealed, fmt.Errorf("a no-change revision cannot carry a candidate")
+		}
+	}
 	if result.Status == "author-reported-fixed" {
 		data, err := ReadHostedFile(filepath.Join(dir, "candidate.json"), MaxHostedCandidateBytes)
 		if err != nil {
