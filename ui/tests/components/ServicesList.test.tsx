@@ -300,8 +300,10 @@ describe("ServicesListPage", () => {
       "Service 1",
       IntegrationSystemType.EXTERNAL,
     );
+    service.chains = [{ id: "chain-1", name: "Chain 1", description: "" }];
     const updatedService = {
       ...service,
+      chains: undefined,
       labels: [{ name: "saved-label", technical: false }],
     };
     const refreshError = new Error("refresh unavailable");
@@ -319,6 +321,7 @@ describe("ServicesListPage", () => {
     expect(mockLatestDataSource[0].labels).toEqual([
       { name: "saved-label", technical: false },
     ]);
+    expect(mockLatestDataSource[0].chains).toEqual(service.chains);
     expect(mockRequestFailed).toHaveBeenCalledWith(
       "Failed to refresh services",
       refreshError,

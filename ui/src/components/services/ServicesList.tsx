@@ -344,7 +344,11 @@ export const ServicesList: React.FC<ServicesListProps> = ({ tab }) => {
       if (isIntegrationSystem(record)) {
         const saved = await api.updateService(record.id, updated);
         setServices((values) =>
-          values.map((service) => (service.id === record.id ? saved : service)),
+          values.map((service) =>
+            service.id === record.id
+              ? { ...service, labels: saved.labels }
+              : service,
+          ),
         );
         try {
           setServices(await fetchServices());
