@@ -34,9 +34,10 @@ type annotation struct {
 }
 
 type failureEvidence struct {
-	diagnostics    []string
-	infrastructure bool
-	unavailable    bool
+	deploymentTimeout bool
+	diagnostics       []string
+	infrastructure    bool
+	unavailable       bool
 }
 
 func inspectFailure(ctx context.Context, client *fixer.GitHubClient, check Check) failureEvidence {
@@ -68,7 +69,7 @@ func inspectFailure(ctx context.Context, client *fixer.GitHubClient, check Check
 		}
 	}
 	var readSteps int
-	var logUnavailable bool
+	var logUnavailable, deploymentTimeout bool
 	for _, step := range job.Steps {
 		if len(diagnostics) >= maxDiagnostics && !slices.ContainsFunc(diagnostics, isJestSuiteDiagnostic) {
 			break
@@ -86,6 +87,8 @@ func inspectFailure(ctx context.Context, client *fixer.GitHubClient, check Check
 				return failureEvidence{infrastructure: true}
 			}
 			diagnostics = readDiagnostics(diagnostics, &dependencyFailure, log, "")
+			deploymentTimeout = readSteps == 1 && len(diagnostics) == 1 &&
+				strings.HasPrefix(diagnostics[0], "Playwright reported a failed test at ") && onlyDeploymentTimeout(log)
 		} else {
 			logUnavailable = true
 		}
@@ -96,7 +99,50 @@ func inspectFailure(ctx context.Context, client *fixer.GitHubClient, check Check
 	for i, diagnostic := range diagnostics {
 		diagnostics[i] = client.RedactGitHubToken(redactProviderTokens(diagnostic))
 	}
-	return failureEvidence{diagnostics: diagnostics, unavailable: logUnavailable}
+	return failureEvidence{diagnostics: diagnostics, unavailable: logUnavailable,
+		deploymentTimeout: deploymentTimeout && readSteps == 1 && !logUnavailable}
+}
+
+// A single Playwright assertion can contain missing state and an explicit failure on another chain.
+func onlyDeploymentTimeout(log string) bool {
+	var title string
+	var deployment, missing, timeout, stack bool
+	for line := range strings.SplitSeq(log, "\n") {
+		line = diagnosticLine(line)
+		if playwrightFailure.MatchString(line) {
+			// GitHub annotations and the Playwright summary can repeat the same failure.
+			if title != "" && (title != line || !stack) {
+				return false
+			}
+			title = line
+			deployment, missing, timeout, stack = false, false, false, false
+			continue
+		}
+		if title == "" {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(line, "Error:"):
+			if deployment || line != "Error: seed chains the engine never reported DEPLOYED" {
+				return false
+			}
+			deployment = true
+		case deployment && strings.HasPrefix(line, "+ "):
+			row := strings.TrimSpace(line[2:])
+			if row == "Array [" || row == "]" || strings.HasPrefix(row, "Received") {
+				continue
+			}
+			if !strings.HasSuffix(strings.TrimSuffix(row, ","), `(no runtime state at all)"`) {
+				return false
+			}
+			missing = true
+		case missing && strings.HasPrefix(line, "- Timeout ") && strings.HasSuffix(line, "ms exceeded while waiting on the predicate"):
+			timeout = true
+		case timeout && strings.HasPrefix(line, "at waitForDeployed ("):
+			stack = true
+		}
+	}
+	return stack
 }
 
 func beforeRepositorySteps(job workflowJob) bool {
@@ -174,6 +220,8 @@ func addJestCase(diagnostics []string, suite, title string) []string {
 	return diagnostics
 }
 
+var playwrightFailure = regexp.MustCompile(`^\d+\)\s+\[[a-zA-Z0-9_-]+\]\s+›\s+(` + sourcePath + `\.spec\.[jt]s):(\d+):(\d+)\s+›`)
+
 var diagnosticPatterns = []diagnosticPattern{
 	{regexp.MustCompile(`^(` + sourcePath + `\.tsx?)\((\d+),(\d+)\):\s+error (TS\d+):`), `TypeScript reported $4 at $1:$2:$3.`},
 	{regexp.MustCompile(`^(` + sourcePath + `\.go):(\d+):(\d+):\s+(?:undefined:|cannot |declared and not used:|syntax error:|missing |too many |not enough )`), `Go reported a source error at $1:$2:$3.`},
@@ -181,7 +229,7 @@ var diagnosticPatterns = []diagnosticPattern{
 	{regexp.MustCompile(`^(?:\[ERROR\]\s+)?(` + sourcePath + `\.java):(\d+(?::\d+)?): .*\[([A-Za-z][A-Za-z0-9]+)\]$`), `Checkstyle reported $3 at $1:$2.`},
 	{regexp.MustCompile(`^(` + sourcePath + `\.go):(\d+):(\d+): .*\(([a-z][a-z0-9]+)\)$`), `golangci-lint reported $4 at $1:$2:$3.`},
 	{regexp.MustCompile(`^--- FAIL:\s+(Test[A-Za-z0-9_]+(?:/[a-zA-Z0-9_.@-]+)*)\s+\(`), `Go reported a failure in $1.`},
-	{regexp.MustCompile(`^\d+\)\s+\[[a-zA-Z0-9_-]+\]\s+›\s+(` + sourcePath + `\.spec\.[jt]s):(\d+):(\d+)\s+›`), `Playwright reported a failed test at $1:$2:$3.`},
+	{playwrightFailure, `Playwright reported a failed test at $1:$2:$3.`},
 	{regexp.MustCompile(`^\[ERROR\]\s+([A-Za-z0-9_.$]+Test[A-Za-z0-9_.$]*)\s*»`), `Maven reported a failure in $1.`},
 }
 
@@ -210,14 +258,19 @@ func eslintPath(value string) string {
 	return strings.TrimPrefix(value, "./")
 }
 
+func diagnosticLine(line string) string {
+	line = ansiSequence.ReplaceAllString(line, "")
+	line = logTimestamp.ReplaceAllString(line, "")
+	line = strings.TrimSpace(strings.TrimPrefix(line, "##[error]"))
+	return line
+}
+
 func readDiagnostics(diagnostics []string, dependency *dependencyErrors, output, annotationPath string) []string {
 	annotationPath = eslintPath(annotationPath)
 	file := annotationPath
 	var jestSuite string
 	for line := range strings.SplitSeq(output, "\n") {
-		line = ansiSequence.ReplaceAllString(line, "")
-		line = logTimestamp.ReplaceAllString(line, "")
-		line = strings.TrimSpace(strings.TrimPrefix(line, "##[error]"))
+		line = diagnosticLine(line)
 		if match := jestSuiteHeader.FindStringSubmatch(line); match != nil {
 			file = annotationPath
 			jestSuite = jestFailurePrefix + match[1] + "."

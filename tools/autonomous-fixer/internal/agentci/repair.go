@@ -12,12 +12,17 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
 )
 
+type JobRetry struct {
+	RunID, JobID int64
+}
+
 type RepairPlan struct {
-	Ready     bool
-	Failures  []autorequest.Failure
-	RetryRuns []int64
-	Human     []string
-	jobs      map[string]string
+	DeploymentTimeout *JobRetry
+	Ready             bool
+	Failures          []autorequest.Failure
+	RetryRuns         []int64
+	Human             []string
+	jobs              map[string]string
 }
 
 func PlanRepair(ctx context.Context, client *fixer.GitHubClient, snapshot Snapshot) (RepairPlan, error) {
@@ -93,14 +98,18 @@ func planRepair(ctx context.Context, client *fixer.GitHubClient, snapshot Snapsh
 			blocked[check.action.ID] = true
 		case len(evidence.diagnostics) > 0 && check.Conclusion == "failure":
 			job := failureJob(check)
+			url := client.ActionsJobURL(check.action.ID, check.ID)
 			for _, excerpt := range evidence.diagnostics {
 				key := failureKey(job, excerpt)
 				if _, seen := plan.jobs[key]; seen {
 					continue
 				}
 				plan.jobs[key] = job
+				if evidence.deploymentTimeout && retryableRun(check.action) {
+					plan.DeploymentTimeout = &JobRetry{RunID: check.action.ID, JobID: check.ID}
+				}
 				plan.Failures = append(plan.Failures, autorequest.Failure{Key: key, Name: name,
-					URL: client.ActionsJobURL(check.action.ID, check.ID), Excerpt: excerpt})
+					URL: url, Excerpt: excerpt})
 			}
 			blocked[check.action.ID] = true
 		case evidence.unavailable:
@@ -110,6 +119,9 @@ func planRepair(ctx context.Context, client *fixer.GitHubClient, snapshot Snapsh
 			plan.Human = append(plan.Human, name+" needs a manual diagnosis.")
 			blocked[check.action.ID] = true
 		}
+	}
+	if len(plan.Failures) != 1 {
+		plan.DeploymentTimeout = nil
 	}
 	for run, name := range retry {
 		if blocked[run] {

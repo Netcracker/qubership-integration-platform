@@ -102,7 +102,18 @@ func (c *GitHubClient) RerunFailedActionsJobs(ctx context.Context, runID int64) 
 	if runID <= 0 {
 		return fmt.Errorf("invalid Actions run ID")
 	}
-	response, err := c.request(ctx, http.MethodPost, fmt.Sprintf("/actions/runs/%d/rerun-failed-jobs", runID), nil, nil)
+	return c.rerunActions(ctx, fmt.Sprintf("/actions/runs/%d/rerun-failed-jobs", runID))
+}
+
+func (c *GitHubClient) RerunActionsJob(ctx context.Context, jobID int64) error {
+	if jobID <= 0 {
+		return fmt.Errorf("invalid Actions job ID")
+	}
+	return c.rerunActions(ctx, fmt.Sprintf("/actions/jobs/%d/rerun", jobID))
+}
+
+func (c *GitHubClient) rerunActions(ctx context.Context, path string) error {
+	response, err := c.request(ctx, http.MethodPost, path, nil, nil)
 	if response.status == http.StatusCreated {
 		return nil
 	}

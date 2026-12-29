@@ -299,8 +299,13 @@ func (c *controller) reconcile(ctx context.Context, report *Report, allowed stri
 	}
 	report.Human = append(report.Human, plan.Human...)
 	report.Failures = plan.Failures
+	if job := plan.DeploymentTimeout; job != nil && len(report.Reviews) == 0 {
+		if err := c.retryCI(ctx, book, report, *job); err != nil {
+			return err
+		}
+	}
 	for _, runID := range plan.RetryRuns {
-		if err := c.retryInfrastructure(ctx, book, report, runID); err != nil {
+		if err := c.retryCI(ctx, book, report, agentci.JobRetry{RunID: runID}); err != nil {
 			return err
 		}
 	}
