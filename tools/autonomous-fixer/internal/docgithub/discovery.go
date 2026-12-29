@@ -53,7 +53,7 @@ func (a ScheduledAttempt) url(repo string) string {
 	return fmt.Sprintf("https://github.com/%s/actions/runs/%d/attempts/%d", repo, a.RunID, a.Attempt)
 }
 
-func scheduleBasis(plan Plan) string {
+func (plan Plan) ReviewBasis() string {
 	if plan.RelationshipBasis != "" {
 		return plan.RelationshipBasis
 	}
@@ -290,7 +290,7 @@ func scheduleIssueBlock(ctx context.Context, c *Client, actions *fixer.GitHubCli
 	if err != nil {
 		return nil, false, err
 	}
-	basis := scheduleBasis(plan)
+	basis := plan.ReviewBasis()
 	type priorClaim struct {
 		attempt ScheduledAttempt
 		body    string
@@ -318,18 +318,18 @@ func scheduleIssueBlock(ctx context.Context, c *Client, actions *fixer.GitHubCli
 				return nil, false, fmt.Errorf("invalid owned documentation publication state")
 			}
 			if publication.Status == "superseded" {
-				if actions != nil && publication.Plan.BaseSHA == plan.BaseSHA && scheduleBasis(*publication.Plan) == basis {
+				if actions != nil && publication.Plan.BaseSHA == plan.BaseSHA && publication.Plan.ReviewBasis() == basis {
 					return &ReviewHold{Reason: "basis-already-attempted"}, false, nil
 				}
 				continue
 			}
-			if publication.PRNumber > 0 && (publication.Status != "completed" || scheduleBasis(*publication.Plan) == basis) {
+			if publication.PRNumber > 0 && (publication.Status != "completed" || publication.Plan.ReviewBasis() == basis) {
 				return &ReviewHold{Reason: "existing-docs-pr", PullRequests: []int{publication.PRNumber}}, false, nil
 			}
 			if publication.Status != "completed" {
 				return &ReviewHold{Reason: "publication-in-progress"}, false, nil
 			}
-			if actions != nil && scheduleBasis(*publication.Plan) == basis {
+			if actions != nil && publication.Plan.ReviewBasis() == basis {
 				return &ReviewHold{Reason: "basis-already-published"}, false, nil
 			}
 		}
@@ -458,7 +458,7 @@ func discoverIssues(ctx context.Context, c *Client, actions *fixer.GitHubClient,
 			default:
 				related = sharedImplementationHold(prepared.Plan, pending)
 				if related == nil {
-					report.Eligible = append(report.Eligible, ScheduleCandidate{Issue: issue, Basis: scheduleBasis(prepared.Plan)})
+					report.Eligible = append(report.Eligible, ScheduleCandidate{Issue: issue, Basis: prepared.Plan.ReviewBasis()})
 					continue
 				}
 				reason = related.Reason
@@ -480,7 +480,7 @@ func ClaimSchedule(ctx context.Context, c *Client, actions *fixer.GitHubClient, 
 	if err := validatePublicationPlan(plan); err != nil {
 		return false, nil, err
 	}
-	if basis != scheduleBasis(plan) || attempt.RunID <= 0 || attempt.Attempt <= 0 {
+	if basis != plan.ReviewBasis() || attempt.RunID <= 0 || attempt.Attempt <= 0 {
 		return false, &ReviewHold{Reason: "basis-changed"}, nil
 	}
 	if err := Authorize(ctx, c, actor); err != nil {

@@ -238,8 +238,9 @@ jobs:
     permissions:
       actions: read
       contents: read
-    uses: ./.github/workflows/agent-docs-item.yaml
+    uses: ./.github/workflows/agent-docs.yaml
     with:
+      apply: true
       issue: ${{ format('{0}', matrix.candidate.issue) }}
       scheduled_basis: ${{ matrix.candidate.basis }}
       binary_id: ${{ needs.discover.outputs.binary_id }}

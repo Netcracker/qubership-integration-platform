@@ -21,6 +21,7 @@ import (
 var errProjectAlreadyDone = errors.New("project already left documentation review without this completion")
 
 type PublishOptions struct {
+	ManualRefresh bool                               `json:"-"`
 	PreviousUsage *agentsignature.DocumentationUsage `json:"-"`
 	Actor         string                             `json:"actor"`
 	Apply         bool                               `json:"apply"`
@@ -218,7 +219,7 @@ func (p *publisher) readState(ctx context.Context) (bool, error) {
 	p.stateComment = issueComment{}
 	claim := ""
 	if attempt, ok := p.plan.workflowAttempt(); ok {
-		claim = scheduleReceipt(scheduleBasis(p.plan), attempt) + "\n"
+		claim = scheduleReceipt(p.plan.ReviewBasis(), attempt) + "\n"
 	}
 	for _, raw := range comments {
 		var comment issueComment
@@ -463,7 +464,7 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 		return p.state, errStaleBase
 	}
 	current, e := p.revalidate(ctx, "")
-	if !found && p.claim.ID != 0 && current.ProjectStatus == plan.Project.ReviewOptionID && errors.Is(e, errStaleBase) {
+	if !found && (p.claim.ID != 0 || options.ManualRefresh) && current.ProjectStatus == plan.Project.ReviewOptionID && errors.Is(e, errStaleBase) {
 		return p.state, ErrRefreshBeforeWrite
 	}
 	if found && staleDocumentationPlan(e) {

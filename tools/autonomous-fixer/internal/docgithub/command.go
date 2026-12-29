@@ -73,7 +73,7 @@ func documentationSkipMessage(reason string) string {
 	case "issue-reopened":
 		return "The issue reopened after the first assessment. Check the issue before retrying."
 	case "basis-changed":
-		return "The issue or implementing pull requests changed after discovery."
+		return "The review inputs changed after discovery. Check the issue, project card, linked changes, and related documentation reviews."
 	case "intake-unavailable", "prior-work-unavailable":
 		return "The documentation queue could not verify eligibility."
 	default:

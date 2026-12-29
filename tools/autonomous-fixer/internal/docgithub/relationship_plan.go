@@ -10,7 +10,7 @@ func (p *Plan) compactRelationshipEvidence() {
 	if !p.hasChildReviews() && (p.Resolution == nil || p.Resolution.Canonical == nil) {
 		return
 	}
-	p.RelationshipBasis = scheduleBasis(*p)
+	p.RelationshipBasis = p.ReviewBasis()
 	p.RelatedDocumentation = nil
 	p.Resolution = compactResolution(p.Resolution)
 }
@@ -46,7 +46,7 @@ func (p Plan) matchesRelationships(evidence relationshipEvidence) bool {
 		withEvidence.RelationshipBasis = ""
 		withEvidence.RelatedDocumentation = evidence.Children
 		withEvidence.Resolution = evidence.Resolution
-		return scheduleBasis(withEvidence) == p.RelationshipBasis
+		return withEvidence.ReviewBasis() == p.RelationshipBasis
 	}
 	return Digest(p.RelatedDocumentation) == Digest(evidence.Children) && Digest(p.Resolution) == Digest(evidence.Resolution)
 }

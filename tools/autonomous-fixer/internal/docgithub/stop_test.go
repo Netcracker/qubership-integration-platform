@@ -24,7 +24,7 @@ func TestScheduleStopKeepsTheClaimAndDedupe(t *testing.T) {
 			plan.RequestID, plan.ID = "500:1", ""
 			plan.ID = Digest(plan)
 			attempt := ScheduledAttempt{RunID: 500, Attempt: 1}
-			basis := scheduleBasis(plan)
+			basis := plan.ReviewBasis()
 			claimed, hold, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt)
 			if err != nil || !claimed || hold != nil {
 				t.Fatal(claimed, hold, err)
@@ -89,7 +89,7 @@ func testScheduleStopPreservesPartialPublicationAndAllowsRetry(t *testing.T, fai
 	plan.IssueState = "open"
 	plan.ID = Digest(plan)
 	c, a := apiFixture(t, plan)
-	basis := scheduleBasis(plan)
+	basis := plan.ReviewBasis()
 	claimAttempt := ScheduledAttempt{RunID: 500, Attempt: 1}
 	a.comments = []issueComment{{ID: 5, User: fixer.GitHubUser{ID: 99}, Body: scheduleReceipt(basis, claimAttempt) + "\nDocumentation review started."}}
 	a.state, a.closeFailure, a.projectFailure = "open", closeFailure, projectFailure
@@ -141,7 +141,7 @@ func TestScheduleStopRequiresTheOwnedClaim(t *testing.T) {
 	plan.RequestID, plan.ID = "500:1", ""
 	plan.ID = Digest(plan)
 	attempt := ScheduledAttempt{RunID: 500, Attempt: 1}
-	basis := scheduleBasis(plan)
+	basis := plan.ReviewBasis()
 	original := scheduleReceipt(basis, attempt) + "\nForeign claim"
 	a.comments = []issueComment{{ID: 5, User: fixer.GitHubUser{ID: 12}, Body: original}}
 	stop := ScheduleStop{Actor: "alice", Basis: basis, Current: attempt, Reason: "needs-human"}
@@ -158,7 +158,7 @@ func TestStoppedPublicationRequiresFreshAssessmentAfterBaseChanges(t *testing.T)
 	plan.RequestID, plan.ID = "500:1", ""
 	plan.ID = Digest(plan)
 	attempt := ScheduledAttempt{RunID: 500, Attempt: 1}
-	basis := scheduleBasis(plan)
+	basis := plan.ReviewBasis()
 	a.comments = []issueComment{{ID: 5, User: fixer.GitHubUser{ID: 99}, Body: scheduleReceipt(basis, attempt) + "\nDocumentation review started."}}
 	a.head = strings.Repeat("a", 40)
 	if a.head == plan.BaseSHA {
@@ -182,7 +182,7 @@ func TestRefreshHoldEndsTheOriginalProgressComment(t *testing.T) {
 			c, a, plan := scheduleFixture(t)
 			plan.RequestID, plan.ID = "500:1", ""
 			plan.ID = Digest(plan)
-			basis := scheduleBasis(plan)
+			basis := plan.ReviewBasis()
 			if claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, basis, "alice", ScheduledAttempt{500, 1}); !claimed || hold != nil || err != nil {
 				t.Fatalf("claim = %v, %v, %v", claimed, hold, err)
 			}
