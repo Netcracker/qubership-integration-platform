@@ -83,8 +83,10 @@ the page, and with `expect(...).toPass()` for a block that throws until the page
 - A screen that looks up a record the stack writes asynchronously opens only after the case has
   waited for that record through the API. Test Case Runs asks sessions-management once per
   session, and a lookup before the session is written answers 404, which the guard fails.
-- `waitForLoadState("networkidle")` belongs to `routes-smoke.spec.ts` alone, where every load
-  request has to answer before the guard has seen its status.
+- Never use `waitForLoadState("networkidle")`: `EventPooling.tsx` polls
+  `GET /api/v1/cip/catalog/events` every 3 seconds on every screen. `routes-smoke.spec.ts` waits
+  through `trackRouteApi` in `support/route-settle.ts`, which tracks `/api/` fetch/XHR requests
+  across navigation under one 20-second deadline and excludes that poller.
 - `page.route` rewrites an answer to reach a state the stack cannot be switched to per case (the
   testing service's `/mode`); `page.waitForResponse` and `page.on("request")` observe what the page
   sent.

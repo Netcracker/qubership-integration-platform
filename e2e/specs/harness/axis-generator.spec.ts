@@ -15,6 +15,7 @@ import {
   axisFixtureName,
   axisFixtures,
   generateAxisChain,
+  INCOMING_AUTHORIZATION_STEP,
   THROWING_STEP,
   writeAxisFixtures,
   type AxisFixture,
@@ -118,6 +119,21 @@ test.describe("axis generator", () => {
     expect(trigger.properties.handleChainFailureAction).toBe("script");
     expect(downstream).toMatchObject({ ...THROWING_STEP });
     expect(chain.content.dependencies).toEqual([{ from: trigger.id, to: downstream.id }]);
+  });
+
+  test("an upstream element is wired between the trigger and element", () => {
+    const chain = generate({ ...SENDER_PUT, upstream: INCOMING_AUTHORIZATION_STEP });
+    const [trigger, upstream, underTest] = chain.content.elements;
+
+    expect(chain.content.elements).toHaveLength(3);
+    expect(upstream).toMatchObject({ ...INCOMING_AUTHORIZATION_STEP });
+    expect(chain.content.dependencies).toEqual([
+      { from: trigger.id, to: upstream.id },
+      { from: upstream.id, to: underTest.id },
+    ]);
+    expect(() => generate({ ...TRIGGER_DUPLICATE_IGNORED, upstream: INCOMING_AUTHORIZATION_STEP })).toThrow(
+      /http-trigger cannot have an upstream step/,
+    );
   });
 
   test("ids are stable across generations, distinct across values", () => {

@@ -30,6 +30,8 @@ import {
   expectEchoedMethod,
   HTTP_METHODS,
   handlerReply,
+  INCOMING_AUTHORIZATION,
+  INCOMING_AUTHORIZATION_STEP,
   ORDER_ID,
 } from "../../fixtures/axis-generator.js";
 import { callToken, tokenized } from "../../support/run.js";
@@ -44,7 +46,6 @@ const VALIDATED = "Validations 201 application/json";
 const BEFORE_STEP = "Prepare request";
 const AFTER_STEP = "Handle response 201";
 const AUTHORIZATION_STEP = "Authorization";
-const INCOMING_AUTHORIZATION = "Bearer e2e-incoming";
 
 interface MockedCase {
   axisPath: string;
@@ -59,6 +60,8 @@ interface MockedCase {
   reply?: string;
   code?: string;
   executionStatus: ExecutionStatus;
+  /** Steps wired between the HTTP trigger and the service call itself. */
+  beforeSteps?: string[];
   /** The steps after the service call itself. */
   steps: string[];
   /** `false` for a case that proves nothing about its row. */
@@ -82,11 +85,12 @@ const MOCKED_CASES: MockedCase[] = [
   { axisPath: "after/items/type", value: "script", outcome: "answers what the script writes", status: 201, reply: handlerReply("after-script"), executionStatus: "COMPLETED_NORMALLY", steps: ["Request attempt", AFTER_STEP] },
   { axisPath: "after/items/type", value: "mapper-2", outcome: "answers what the mapping writes", status: 201, reply: handlerReply("after-mapper"), executionStatus: "COMPLETED_NORMALLY", steps: ["Request attempt", AFTER_STEP] },
 
-  // Each call carries an `Authorization` header, so `none` and `inherit` part on the same request.
-  { axisPath: "authorizationConfiguration/type", value: "inherit", outcome: "passes the caller's Authorization on", headers: { Authorization: INCOMING_AUTHORIZATION }, matchers: () => [{ type: "equal", entityType: "header", entityName: "Authorization", value: INCOMING_AUTHORIZATION }], status: 201, reply: MOCKED_BODY, executionStatus: "COMPLETED_NORMALLY", steps: [AUTHORIZATION_STEP, "Request attempt"] },
-  { axisPath: "authorizationConfiguration/type", value: "none", outcome: "drops the caller's Authorization", headers: { Authorization: INCOMING_AUTHORIZATION }, matchers: () => [{ type: "empty", entityType: "header", entityName: "Authorization" }], status: 201, reply: MOCKED_BODY, executionStatus: "COMPLETED_NORMALLY", steps: [AUTHORIZATION_STEP, "Request attempt"] },
-  { axisPath: "authorizationConfiguration/type", value: "basic", outcome: "sends basic credentials", headers: { Authorization: INCOMING_AUTHORIZATION }, matchers: () => [{ type: "equal", entityType: "header", entityName: "Authorization", value: `Basic ${Buffer.from("e2e-user:e2e-password").toString("base64")}` }], status: 201, reply: MOCKED_BODY, executionStatus: "COMPLETED_NORMALLY", steps: [AUTHORIZATION_STEP, "Request attempt"] },
-  { axisPath: "authorizationConfiguration/type", value: "bearer", outcome: "sends the bearer token", headers: { Authorization: INCOMING_AUTHORIZATION }, matchers: () => [{ type: "equal", entityType: "header", entityName: "Authorization", value: "Bearer e2e-token" }], status: 201, reply: MOCKED_BODY, executionStatus: "COMPLETED_NORMALLY", steps: [AUTHORIZATION_STEP, "Request attempt"] },
+  // An upstream header-modification step sets `Authorization` inside the chain so transport auth
+  // stays separate from the value under test and `none` and `inherit` differ on the same exchange.
+  { axisPath: "authorizationConfiguration/type", value: "inherit", outcome: "passes the caller's Authorization on", beforeSteps: [INCOMING_AUTHORIZATION_STEP.name], matchers: () => [{ type: "equal", entityType: "header", entityName: "Authorization", value: INCOMING_AUTHORIZATION }], status: 201, reply: MOCKED_BODY, executionStatus: "COMPLETED_NORMALLY", steps: [AUTHORIZATION_STEP, "Request attempt"] },
+  { axisPath: "authorizationConfiguration/type", value: "none", outcome: "drops the caller's Authorization", beforeSteps: [INCOMING_AUTHORIZATION_STEP.name], matchers: () => [{ type: "empty", entityType: "header", entityName: "Authorization" }], status: 201, reply: MOCKED_BODY, executionStatus: "COMPLETED_NORMALLY", steps: [AUTHORIZATION_STEP, "Request attempt"] },
+  { axisPath: "authorizationConfiguration/type", value: "basic", outcome: "sends basic credentials", beforeSteps: [INCOMING_AUTHORIZATION_STEP.name], matchers: () => [{ type: "equal", entityType: "header", entityName: "Authorization", value: `Basic ${Buffer.from("e2e-user:e2e-password").toString("base64")}` }], status: 201, reply: MOCKED_BODY, executionStatus: "COMPLETED_NORMALLY", steps: [AUTHORIZATION_STEP, "Request attempt"] },
+  { axisPath: "authorizationConfiguration/type", value: "bearer", outcome: "sends the bearer token", beforeSteps: [INCOMING_AUTHORIZATION_STEP.name], matchers: () => [{ type: "equal", entityType: "header", entityName: "Authorization", value: "Bearer e2e-token" }], status: 201, reply: MOCKED_BODY, executionStatus: "COMPLETED_NORMALLY", steps: [AUTHORIZATION_STEP, "Request attempt"] },
 
   // The trigger strips the caller's context headers; only propagation puts them back on the request.
   { axisPath: "propagateContext", value: true, outcome: "sends the caller's request id", headers: { [REQUEST_ID_HEADER]: CALLER_REQUEST_ID }, matchers: () => [{ type: "equal", entityType: "header", entityName: REQUEST_ID_HEADER, value: CALLER_REQUEST_ID }], status: 201, reply: MOCKED_BODY, executionStatus: "COMPLETED_NORMALLY", steps: ["Request attempt"] },
@@ -114,7 +118,7 @@ test.describe("service-call axes", { tag: ["@engine", "@catalog", "@sessions"] }
             expect(call.response.status(), body).toBe(each.status);
             if (each.code) expect(JSON.parse(body).code, body).toBe(each.code);
             else expect(body).toBe(each.reply);
-            const steps = [branch, ...each.steps];
+            const steps = [...(each.beforeSteps ?? []), branch, ...each.steps];
             const session = await sessions.byExternalId(call.token, { elements: steps.length + 2 });
             expect(session.executionStatus).toBe(each.executionStatus);
             expect(elementNames(session)).toEqual([...HTTP_TRIGGER_STEPS, ...steps]);
