@@ -25,7 +25,7 @@
     <generated-sources>target/generated-sources/java</generated-sources>
     <generated-resources>target/generated-sources/resources</generated-resources>
 
-    <maven.compiler.release>21</maven.compiler.release>
+    <maven.compiler.release>25</maven.compiler.release>
 
     <skipITs>true</skipITs>
     <build-helper-maven-plugin.version>3.6.1</build-helper-maven-plugin.version>

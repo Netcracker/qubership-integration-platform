@@ -313,7 +313,7 @@ jobs:
         if: inputs.mode == 'hosted' || needs.admit-revision.outputs.admitted == 'true'
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - name: Restore the Maven repository
         if: inputs.mode == 'hosted' && needs.admit.outputs.admitted == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9

@@ -68,7 +68,7 @@ jobs:
       - name: Set up Java
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
-          java-version: "21"
+          java-version: "25"
           distribution: "temurin"
           # GitHub Packages credentials live in .github/maven-settings.xml (passed via -s).
 
@@ -162,7 +162,7 @@ jobs:
       - name: Set up Java
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
-          java-version: "21"
+          java-version: "25"
           distribution: "temurin"
           # GitHub Packages credentials live in .github/maven-settings.xml (passed via -s),
           # mirroring the build job — micro-engine needs the private BOMs to assemble

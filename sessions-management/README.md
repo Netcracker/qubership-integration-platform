@@ -6,7 +6,7 @@ This service is designed for debugging, monitoring, and analytical purpose and a
 
 ## Installation
 
-Sessions Management Service is a Spring Boot Application and requires Java 21 and Maven to build.
+Sessions Management Service is a Spring Boot application and requires Java 25 and Maven to build.
 [Dockerfile](Dockerfile) is provided to build a containerized application.
 It can be run locally using a [Docker compose configuration](../infrastructure).
 
