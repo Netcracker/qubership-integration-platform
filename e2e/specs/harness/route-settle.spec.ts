@@ -1,3 +1,13 @@
+/**
+ * `trackRouteApi`, which `specs/ui/routes-smoke.spec.ts` uses instead of `waitForLoadState("networkidle")`.
+ *
+ * Shown failing: dropping the quiet-timer reset in `scheduleQuiet` failed the chained-request
+ * case; removing the `EVENT_POLL` exclusion failed the ignored-traffic case; keeping `parsed.search`
+ * in `trackedPath` failed the redaction assertions; skipping the in-flight check in `run`'s timer
+ * failed the blocked-readiness case; restarting the full `timeoutMs` in `settle` failed the
+ * shared-deadline case; skipping pending-request annotation on `ready` errors failed the
+ * readiness-error case; omitting `source.off("request", onRequest)` failed the cleanup case.
+ */
 import { EventEmitter } from "node:events";
 import { test, expect } from "@playwright/test";
 import { trackRouteApi, type RequestSource, type TrackedRequest } from "../../support/route-settle.js";
@@ -118,14 +128,18 @@ test.describe("route api settling", () => {
       const slow = api.run(
         "/chains",
         async () => {
-          await new Promise((resolve) => setTimeout(resolve, 45));
+          await new Promise((resolve) => setTimeout(resolve, 60));
           page.emit("request", fakeRequest("GET", "http://localhost:8080/api/v1/cip/catalog/chains"));
         },
-        { quietMs: 30, timeoutMs: 60 },
+        { quietMs: 30, timeoutMs: 90 },
       );
-      await expect(slow).rejects.toThrow(
-        /^route \/chains still had 1 API request\(s\) in flight after \d+ ms: GET \/api\/v1\/cip\/catalog\/chains$/,
+      const error = await slow.catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(Error);
+      const match = /^route \/chains still had 1 API request\(s\) in flight after (\d+) ms: GET \/api\/v1\/cip\/catalog\/chains$/.exec(
+        (error as Error).message,
       );
+      expect(match, (error as Error).message).not.toBeNull();
+      expect(Number(match![1])).toBeLessThan(60);
     } finally {
       api.stop();
     }
