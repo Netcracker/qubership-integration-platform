@@ -17,7 +17,6 @@ import { tableScroll } from "../table/tableScroll.ts";
 import { formatTimestamp } from "../../misc/format-utils";
 import { UsageStatusTag } from "./utils";
 import { SourceFlagTag } from "./ui/SourceFlagTag";
-import { EntityLabels } from "../labels/EntityLabels";
 import {
   EntityLabel,
   IntegrationSystem,
@@ -38,7 +37,6 @@ import type {
   SystemOperation,
   ContextSystem,
 } from "../../api/apiTypes";
-import { InlineEdit } from "../InlineEdit";
 import { LabelsEdit } from "../table/LabelsEdit";
 import { ChainColumn } from "./ui/ChainColumn";
 import { OverridableIcon } from "../../icons/IconProvider.tsx";
@@ -271,21 +269,15 @@ function renderLabelsCell(
   record: ServiceEntity,
   onUpdateLabels?: (record: ServiceEntity, labels: string[]) => Promise<void>,
 ): React.ReactNode {
-  const filtered = labels.filter((l) => !l.technical);
-
-  if (onUpdateLabels) {
+  if (onUpdateLabels && !isSystemOperation(record)) {
     return (
       <div
         className="inline-edit-labels"
         style={{ overflow: "hidden", maxWidth: "100%" }}
       >
-        <InlineEdit
-          values={{ labels: filtered.map((l) => l.name) }}
-          editor={<LabelsEdit name="labels" />}
-          viewer={<EntityLabels labels={labels} />}
-          onSubmit={async ({ labels: newLabels }) => {
-            await onUpdateLabels(record, newLabels);
-          }}
+        <LabelsEdit
+          labels={labels}
+          onSave={(newLabels) => onUpdateLabels(record, newLabels)}
         />
       </div>
     );

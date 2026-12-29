@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { describe, it, expect, jest } from "@jest/globals";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 
 jest.mock("../../../src/api/api", () => ({ api: {} }));
@@ -18,14 +18,20 @@ jest.mock("../../../src/icons/IconProvider.tsx", () => ({
   ),
 }));
 
+jest.mock("../../../src/hooks/useNotificationService.tsx", () => ({
+  useNotificationService: () => ({ requestFailed: jest.fn() }),
+}));
+
 import {
   allServicesTreeTableColumns,
+  useServicesTreeTable,
   ServiceEntity,
 } from "../../../src/components/services/ServicesTreeTable";
 import {
   IntegrationSystem,
   IntegrationSystemType,
   SpecificationGroup,
+  SystemOperation,
 } from "../../../src/api/apiTypes";
 
 const renderUsedBy = (record: ServiceEntity) => {
@@ -67,5 +73,61 @@ describe("Used by column", () => {
   it("still shows the chain usage of a specification group", () => {
     renderUsedBy(specificationGroup([{ id: "c1", name: "Alpha" }]));
     expect(screen.getByText(/1 chain/)).toBeInTheDocument();
+  });
+});
+
+const LabelsHarness: React.FC<{
+  record: ServiceEntity;
+  onUpdateLabels?: (record: ServiceEntity, labels: string[]) => Promise<void>;
+}> = ({ record, onUpdateLabels = async () => {} }) => {
+  const { tableElement } = useServicesTreeTable({
+    dataSource: [record],
+    rowKey: "id",
+    columns: ["labels"],
+    allColumns: ["labels"],
+    defaultVisibleKeys: ["labels"],
+    onUpdateLabels,
+  });
+  return <>{tableElement}</>;
+};
+
+describe("Labels column", () => {
+  it("saves labels for a service", async () => {
+    const record = {
+      ...service(),
+      labels: [{ name: "reviewed", technical: false }],
+    };
+    const onUpdateLabels =
+      jest.fn<(record: ServiceEntity, labels: string[]) => Promise<void>>();
+    onUpdateLabels.mockResolvedValue(undefined);
+    render(<LabelsHarness record={record} onUpdateLabels={onUpdateLabels} />);
+
+    fireEvent.click(screen.getByText("reviewed"));
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "new-label" } });
+    fireEvent.keyDown(input, { key: "Enter", which: 13, keyCode: 13 });
+
+    await waitFor(() =>
+      expect(onUpdateLabels).toHaveBeenCalledWith(record, [
+        "reviewed",
+        "new-label",
+      ]),
+    );
+  });
+
+  it("keeps operation labels read-only", () => {
+    const operation = {
+      id: "op-1",
+      name: "Get users",
+      method: "GET",
+      path: "/users",
+      modelId: "spec-1",
+      chains: [],
+      labels: [{ name: "reviewed", technical: false }],
+    } as SystemOperation;
+    render(<LabelsHarness record={operation} />);
+
+    expect(screen.getByText("reviewed")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });

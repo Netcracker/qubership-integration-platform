@@ -1,16 +1,21 @@
 import React, { useState } from "react";
 import { Form, Select, SelectProps } from "antd";
+import { EntityLabel } from "../../api/apiTypes.ts";
+import { EntityLabels } from "../labels/EntityLabels.tsx";
+import { InlineEdit } from "../InlineEdit.tsx";
+import { useNotificationService } from "../../hooks/useNotificationService.tsx";
 
 export type LabelsEditorProps = {
-  name: string;
+  labels: EntityLabel[];
+  onSave: (labels: string[]) => Promise<void>;
 };
 
-export const LabelsEdit: React.FC<LabelsEditorProps> = ({ name }) => {
+const LabelsInput: React.FC = () => {
   const [options, setOptions] = useState<SelectProps["options"]>([]);
   const form = Form.useFormInstance();
 
   return (
-    <Form.Item name={name} style={{ marginBottom: 0 }}>
+    <Form.Item name="labels" style={{ marginBottom: 0 }}>
       <Select
         autoFocus
         mode="tags"
@@ -29,5 +34,29 @@ export const LabelsEdit: React.FC<LabelsEditorProps> = ({ name }) => {
         suffixIcon={<></>}
       />
     </Form.Item>
+  );
+};
+
+export const LabelsEdit: React.FC<LabelsEditorProps> = ({ labels, onSave }) => {
+  const notificationService = useNotificationService();
+  const editableLabels = labels.filter((label) => !label.technical);
+
+  return (
+    <InlineEdit<{ labels: string[] }>
+      values={{ labels: editableLabels.map((label) => label.name) }}
+      editor={<LabelsInput />}
+      viewer={<EntityLabels labels={labels} />}
+      onSubmit={async ({ labels: names }) => {
+        try {
+          await onSave(names);
+        } catch (error) {
+          notificationService.requestFailed(
+            "Failed to save labels",
+            error,
+          );
+          throw error;
+        }
+      }}
+    />
   );
 };

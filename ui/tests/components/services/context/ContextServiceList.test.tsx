@@ -86,6 +86,7 @@ jest.mock("react-router-dom", () => ({
 }));
 
 const mockRequestFailed = jest.fn();
+let mockCapturedLabelsSave: ((labels: string[]) => Promise<void>) | undefined;
 jest.mock("../../../../src/hooks/useNotificationService", () => ({
   useNotificationService: () => ({
     requestFailed: mockRequestFailed,
@@ -186,19 +187,31 @@ jest.mock("../../../../src/components/labels/EntityLabels.tsx", () => ({
 
 jest.mock("../../../../src/components/table/LabelsEdit.tsx", () => ({
   LabelsEdit: ({
-    values,
-    onSubmit,
+    labels,
+    onSave,
   }: {
-    values: { labels: string[] };
-    onSubmit: (v: unknown) => void;
-  }) => (
-    <button
-      data-testid="labels-edit"
-      onClick={() => onSubmit({ labels: values.labels })}
-    >
-      Edit Labels
-    </button>
-  ),
+    labels: { name: string; technical: boolean }[];
+    onSave: (values: string[]) => Promise<void>;
+  }) => {
+    mockCapturedLabelsSave = onSave;
+    return (
+      <>
+        <span data-testid="entity-labels">
+          {labels.map((label) => label.name).join(", ")}
+        </span>
+        <button
+          data-testid="labels-edit"
+          onClick={() =>
+            void onSave(
+              labels.filter((label) => !label.technical).map((l) => l.name),
+            )
+          }
+        >
+          Edit Labels
+        </button>
+      </>
+    );
+  },
 }));
 
 jest.mock("../../../../src/components/services/ui/ChainColumn.tsx", () => ({
@@ -302,6 +315,7 @@ async function renderAndWaitForLoad(services: ContextSystem[] = []) {
 describe("ContextServiceList", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCapturedLabelsSave = undefined;
     mockGetContextServices.mockResolvedValue([]);
     mockSearchContextServices.mockResolvedValue([]);
     mockFilterContextServices.mockResolvedValue([]);
@@ -365,6 +379,16 @@ describe("ContextServiceList", () => {
       // EntityLabels should receive filtered non-technical labels
       expect(screen.getByTestId("entity-labels")).toHaveTextContent("env:prod");
     });
+  });
+
+  it("should propagate label update failures without notifying twice", async () => {
+    const service = makeContextSystem({ id: "svc-1", labels: [] });
+    const error = new Error("update unavailable");
+    mockUpdateContextService.mockRejectedValue(error);
+    await renderAndWaitForLoad([service]);
+
+    await expect(mockCapturedLabelsSave!(["new-label"])).rejects.toBe(error);
+    expect(mockRequestFailed).not.toHaveBeenCalled();
   });
 
   it("should render usedBy count using ChainColumn component", async () => {
@@ -440,7 +464,6 @@ describe("ContextServiceList", () => {
     await waitFor(() => {
       fireEvent.click(screen.getByTestId("icon-more"));
     });
-
 
     await waitFor(() => {
       fireEvent.click(screen.getByTestId("menu-item-delete"));
