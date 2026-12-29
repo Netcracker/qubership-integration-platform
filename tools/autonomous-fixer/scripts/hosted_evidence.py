@@ -350,7 +350,7 @@ class Evidence:
         if not reason_identified:
             report["reason"] = "unknown"
         outcome = self.submitted_result(root, path).get("outcome")
-        if outcome in ("fixed", "needs-human", "blocked"):
+        if outcome in ("fixed", "no-change", "needs-human", "blocked"):
             report["author_reported_outcome"] = outcome
         self.record(
             (*path, "runtime-failure.json"),

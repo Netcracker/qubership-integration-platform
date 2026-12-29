@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"regexp"
 	"slices"
 	"strconv"
@@ -180,6 +181,7 @@ func (c *Controller) postReceipt(ctx context.Context, a Assignment) error {
 }
 
 type Result struct {
+	Summary                                          string
 	PreparationFailed, CacheMissing, CacheWarmFailed bool
 	Status                                           string
 	Commit                                           string
@@ -236,7 +238,7 @@ func RevisionResultStatus(comments []fixer.Comment, authors fixer.EngineeringAut
 				if commitSHA.MatchString(commit) && commit != a.Head {
 					return status
 				}
-			case "stale", "closed", "withdrawn", "needs-human", "blocked", "failed":
+			case "stale", "closed", "withdrawn", "no-change", "needs-human", "blocked", "failed":
 				if commit == "-" {
 					return status
 				}
@@ -293,6 +295,15 @@ func (c *Controller) Report(ctx context.Context, a Assignment, result Result) er
 		outcome = "The pull request closed before publication. The revision left the branch untouched."
 	case "withdrawn":
 		outcome = "The revision's authorization changed. The revision left the branch untouched."
+	case "no-change":
+		summary := strings.Join(strings.Fields(result.Summary), " ")
+		if summary == "" || result.Commit != "" {
+			return fmt.Errorf("a no-change revision needs verification evidence and no commit")
+		}
+		if runes := []rune(summary); len(runes) > 1500 {
+			summary = string(runes[:1500]) + "…"
+		}
+		outcome = fmt.Sprintf("The author verified `%s` without changing the branch.\n\n<pre>%s</pre>", a.Head[:12], html.EscapeString(summary))
 	case "needs-human":
 		outcome = "The author requested a maintainer decision. Read the report in the run evidence."
 	case "blocked":

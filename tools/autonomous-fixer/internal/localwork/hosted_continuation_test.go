@@ -33,6 +33,7 @@ type hostedAuthorTurn struct {
 	ChangeCandidate bool
 	EvidenceText    string
 	EvidenceFiles   map[string]string
+	RejectedFix     bool
 	Submission      string
 	ReviewHistory   string
 }
@@ -71,7 +72,11 @@ func TestHostedContinuationRuntime(t *testing.T) {
 	marker := filepath.Join(os.Getenv("XDG_DATA_HOME"), "session-marker")
 	args := os.Args[3:]
 	if len(args) == 4 && args[0] == "session" && args[1] == "export" && args[2] == "--standalone" && args[3] == turns[0].Session {
-		fmt.Print(turns[0].ReviewHistory)
+		if data, _ := os.ReadFile(marker); string(data) == "resumed" {
+			fmt.Print(turns[1].ReviewHistory)
+		} else {
+			fmt.Print(turns[0].ReviewHistory)
+		}
 		os.Exit(0)
 	}
 	if len(args) >= 2 && args[0] == "session" && args[1] == "list" {
@@ -93,6 +98,9 @@ func TestHostedContinuationRuntime(t *testing.T) {
 				t.Fatalf("OpenCode received --session %q, want %q", id, turns[0].Session)
 			}
 			stage = 1
+			if err := os.WriteFile(marker, []byte("resumed"), 0600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if stage == 0 {
@@ -159,6 +167,12 @@ func TestHostedContinuationRuntime(t *testing.T) {
 		if len(match) != 2 {
 			t.Fatal("missing submission command in author prompt")
 		}
+		if turn.RejectedFix {
+			rejected := exec.Command("curl", "--fail-with-body", "--silent", "--noproxy", "*", "--unix-socket", string(match[1]), "--data-binary", `{"outcome":"fixed"}`, "http://localhost/")
+			if output, err := rejected.CombinedOutput(); err == nil || !strings.Contains(string(output), "fixed requires a patch") {
+				t.Fatalf("empty submission = %s, %v, want correction request", output, err)
+			}
+		}
 		command := exec.Command("curl", "--fail-with-body", "--silent", "--noproxy", "*", "--unix-socket", string(match[1]), "--data-binary", "@-", "http://localhost/")
 		command.Stdin = strings.NewReader(turn.Submission)
 		if output, err := command.CombinedOutput(); err != nil {
@@ -190,9 +204,13 @@ func TestHostedFixIssueContinuesAnArchivedPreliminaryResponse(t *testing.T) {
 	const final = "The verification and review passed."
 	cfg := hostedContinuationFixture(t,
 		hostedAuthorTurn{Session: hostedFixtureSession, Text: string(preliminary), Generations: []string{"first-generation"}},
-		hostedAuthorTurn{Session: hostedFixtureSession, Text: final, Submission: `{"outcome":"fixed"}`, Generations: []string{"first-generation", "second-generation"}},
+		hostedAuthorTurn{Session: hostedFixtureSession, Text: final, Submission: fixedWithDraft, Generations: []string{"first-generation", "second-generation"}},
 	)
+	cfg.AssignmentKind = "fix"
 	report, err := Execute(t.Context(), cfg)
+	if report.PullRequest == nil || report.PullRequest.What != "Keep explicit false." {
+		t.Fatalf("resumed draft = %+v, want the submitted change", report.PullRequest)
+	}
 	if err != nil || report.Status != "author-reported-fixed" || report.Summary != final {
 		t.Fatalf("Execute() = %q, %q, %v, want the resumed author outcome", report.Status, report.Summary, err)
 	}
@@ -522,7 +540,7 @@ func TestHostedFixRequiresDeliveredReviews(t *testing.T) {
 		{"both delivered", launch + "\n" + launch, first + "," + second + "," + other + "," + done + "," + submit, fixed, "author-reported-fixed"},
 		{"only one delivered", launch + "\n" + launch, first + "," + second + "," + done + "," + submit, fixed, "blocked"},
 		{"late result", launch, first + "," + submit + "," + strings.Replace(done, "20", "4102444800000", 1), fixed, "blocked"},
-		{"failed reviewer", launch, first + "," + strings.Replace(done, "completed", "error", 1) + "," + submit, fixed, "blocked"},
+		{"missing session ID", launch, strings.Replace(first, "one", "", 1) + "," + submit, fixed, "blocked"},
 		{"follow-up joins active review", launch + "\n" + launch, first + "," + first + "," + done + "," + submit, fixed, "author-reported-fixed"},
 		{"missing launch in export", launch + "\n" + launch, first + "," + done + "," + submit, fixed, "blocked"},
 		{"follow-up still running", launch + "\n" + launch, first + "," + done + "," + first + "," + submit, fixed, "blocked"},
@@ -530,14 +548,17 @@ func TestHostedFixRequiresDeliveredReviews(t *testing.T) {
 		{"no author turn after review", launch, first + "," + done, fixed, "blocked"},
 		{"wrong child", launch, first + "," + other + "," + submit, fixed, "blocked"},
 		{"missing history", launch, "", fixed, "blocked"},
+		{"other blocker", launch, first + "," + done + "," + submit, `{"outcome":"blocked","reason":"The product check failed."}`, "blocked"},
+		{"review error and maintainer question", launch, first + "," + strings.Replace(done, "completed", "error", 1) + "," + submit, `{"outcome":"needs-human","question":"Which setting?"}`, "needs-human"},
+		{"review error and pending review", launch + "\n" + launch, first + "," + second + "," + strings.Replace(done, "completed", "error", 1) + "," + submit, `{"outcome":"blocked","reason":"Waiting for review."}`, "blocked"},
 		{"owner question", launch, first, `{"outcome":"needs-human","question":"Which setting?"}`, "needs-human"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			history := fmt.Sprintf(`{"info":{"id":%q},"messages":[%s]}`, hostedFixtureSession, tc.history)
 			cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Text: "Report.", Submission: tc.payload, ExtraEvent: tc.events, ReviewHistory: history}, hostedAuthorTurn{})
 			report, err := Execute(t.Context(), cfg)
-			if err != nil || report.Status != tc.status {
-				t.Fatalf("hosted status = %q, err = %v, summary = %q, want %q", report.Status, err, report.Summary, tc.status)
+			if err != nil || report.Status != tc.status || len(report.Observations) != 1 {
+				t.Fatalf("hosted status = %q after %d turns, err = %v, summary = %q, want %q in one turn", report.Status, len(report.Observations), err, report.Summary, tc.status)
 			}
 			var receipt struct{ Outcome string }
 			readAgentJSON(t, filepath.Join(cfg.OutputDirectory, "step-0001-author", "submitted-result.json"), &receipt)
@@ -556,5 +577,82 @@ func TestHostedReportingTurnBlocksFixWithPendingReview(t *testing.T) {
 	report, err := Execute(t.Context(), cfg)
 	if err != nil || report.Status != "blocked" || len(report.Observations) != 2 {
 		t.Fatalf("resumed status = %q, observations = %d, err = %v, want blocked after two turns", report.Status, len(report.Observations), err)
+	}
+}
+
+func TestHostedReviewerRecoveryRequiresFreshDelivery(t *testing.T) {
+	const event = `{"type":"tool_use","part":{"tool":"subagent","state":{"status":"completed"}}}`
+	const failed = `{"type":"assistant","content":[{"type":"tool","name":"subagent","state":{"status":"error","error":"private reviewer error"}}]}`
+	const launch = `{"type":"assistant","content":[{"type":"tool","name":"subagent","state":{"status":"completed","metadata":{"sessionID":"one"}}}]}`
+	const done = `{"type":"synthetic","time":{"created":20},"metadata":{"source":"subagent","childID":"one","state":"completed"}}`
+	const submit = `{"type":"assistant","time":{"created":30}}`
+	const fixed = `{"outcome":"fixed"}`
+	history := func(messages string) string {
+		return fmt.Sprintf(`{"info":{"id":%q},"messages":[%s]}`, hostedFixtureSession, messages)
+	}
+	replacement := strings.ReplaceAll(launch+","+done, "one", "two")
+	original := launch + "," + done + "," + failed + "," + submit
+	launchFailure := event + "\n" + strings.Replace(event, "completed", "error", 1)
+	for _, tc := range []struct{ name, first, events, submission, extra, status string }{
+		{"second launch failed", original, launchFailure, fixed, replacement + "," + submit, "author-reported-fixed"},
+		{"child returned an error", launch + "," + strings.Replace(done, "completed", "error", 1) + "," + submit, event, fixed, replacement + "," + submit, "author-reported-fixed"},
+		{"author reports the failed reviewer", original, launchFailure, `{"outcome":"blocked","reason":"The reviewer failed."}`, replacement + "," + submit, "author-reported-fixed"},
+		{"author stops before submission", original, launchFailure, "", replacement + "," + submit, "author-reported-fixed"},
+		{"previous approval only", original, launchFailure, fixed, submit, "blocked"},
+		{"same session", original, launchFailure, fixed, launch + "," + done + "," + submit, "blocked"},
+		{"replacement failed", original, launchFailure, fixed, failed + "," + submit, "blocked"},
+		{"replacement still running", original, launchFailure, fixed, strings.Replace(launch, "one", "two", 1) + "," + submit, "blocked"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			secondEvent := event
+			if tc.extra == submit {
+				secondEvent = ""
+			}
+			cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, Text: "First report.", Submission: tc.submission, ExtraEvent: tc.events, ReviewHistory: history(tc.first)},
+				hostedAuthorTurn{Session: hostedFixtureSession, Text: "Second report.", Submission: fixed, ExtraEvent: secondEvent, ReviewHistory: history(tc.first + "," + tc.extra)})
+			report, err := Execute(t.Context(), cfg)
+			if err != nil || len(report.Observations) != 2 || report.Status != tc.status {
+				t.Fatalf("status %s after %d turns, error %v, want %s after recovery", report.Status, len(report.Observations), err, tc.status)
+			}
+			if len(report.Warnings) == 0 || strings.Contains(strings.Join(report.Warnings, " "), "private reviewer error") {
+				t.Fatalf("review diagnostics = %v, want sanitized recovery reason", report.Warnings)
+			}
+			checkContinuationInstruction(t, cfg, "fresh qip-reviewer")
+		})
+	}
+}
+
+func TestHostedRevisionWithoutEdits(t *testing.T) {
+	const payload = `{"outcome":"no-change","reason":"The PR head works.","verification":"The selected scenario passed.","repeat":"It passed twice on the PR head."}`
+	for _, tc := range []struct {
+		name                string
+		clean               bool
+		status, wantSummary string
+	}{
+		{"verified head", true, "no-change", "passed twice"},
+		{"unpublished changes", false, "blocked", "clean PR checkout"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, ReadOnly: tc.clean, RejectedFix: tc.clean, Submission: payload, Text: "Checked both runs.",
+				ExtraEvent:    `{"type":"tool_use","part":{"tool":"subagent","state":{"status":"completed"}}}`,
+				ReviewHistory: fmt.Sprintf(`{"info":{"id":%q},"messages":[{"type":"assistant","content":[{"type":"tool","name":"subagent","state":{"status":"completed","metadata":{"sessionID":"one"}}}]},{"type":"synthetic","time":{"created":20},"metadata":{"source":"subagent","childID":"one","state":"completed"}},{"type":"assistant","time":{"created":30}}]}`, hostedFixtureSession)}, hostedAuthorTurn{})
+			cfg.AssignmentKind = "ci-revision"
+			r, err := Execute(t.Context(), cfg)
+			if err != nil || r.Status != tc.status {
+				t.Fatalf("status = %s, error = %v, want %s", r.Status, err, tc.status)
+			}
+			if !strings.Contains(r.Summary, tc.wantSummary) {
+				t.Errorf("summary = %q, want %q", r.Summary, tc.wantSummary)
+			}
+		})
+	}
+}
+
+func TestInitialFixWithoutAPatchReportsBlocked(t *testing.T) {
+	cfg := hostedContinuationFixture(t, hostedAuthorTurn{Session: hostedFixtureSession, ReadOnly: true, Submission: fixedWithDraft, Text: "No patch."}, hostedAuthorTurn{})
+	cfg.AssignmentKind = "fix"
+	r, err := Execute(t.Context(), cfg)
+	if err != nil || r.Status != "blocked" || !strings.Contains(r.Summary, "without a patch") {
+		t.Fatalf("status = %s, error = %v, summary = %q", r.Status, err, r.Summary)
 	}
 }

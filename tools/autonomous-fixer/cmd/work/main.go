@@ -40,7 +40,7 @@ func finish(out io.Writer, report workcycle.Report, err error) error {
 	if err != nil {
 		return err
 	}
-	if report.Successful() || (report.Workflow == "fix-issue" && report.Status == "author-reported-fixed") {
+	if report.Successful() || (report.Workflow == "fix-issue" && (report.Status == "author-reported-fixed" || report.Status == "no-change")) {
 		return nil
 	}
 	return fmt.Errorf("work finished with status %q", report.Status)

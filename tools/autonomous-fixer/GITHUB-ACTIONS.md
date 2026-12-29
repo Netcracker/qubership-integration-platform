@@ -76,7 +76,11 @@ Before each review the author refreshes the diff against the admitted commit, in
 OpenCode runs reviews in the background. The author waits for all results before submitting `fixed`.
 For a fix with delegated reviews, the worker checks delivery in the original OpenCode session.
 An extra question sent to a busy reviewer shares the pending result. A new request after delivery starts another round.
-A failed, missing, or late review blocks publication. Check the reason in `result/report.json` in the hosted evidence.
+If the session confirms one failed reviewer call and no results are pending, the worker resumes the author once
+to request a fresh review of the current patch. This also applies when the author reports `blocked` or ends the first turn
+without submitting a result. A maintainer question still stops the run. The author must receive the new result and process it before submitting.
+A missing, late, or failed replacement review blocks publication. The warnings in `result/report.json`
+identify the failed call and distinguish a tool error from a reviewer session error.
 Use the author step's `provider-requests.json` to check for failed requests. The artifact excludes the private
 session history. The worker checks delivery and timing. The author decides how to address each finding.
 
@@ -84,7 +88,7 @@ During **Run the author and reviewer**, the job logs the latest OpenCode event o
 
 OpenCode can report a foreground shell command only after it finishes. While the command runs, the log can still show `step_start`. For background commands, `running` means OpenCode started the job. A `background_wait` event lists the jobs OpenCode is waiting for. The next turn can start without an exit code for each job.
 
-The hosted author submits its decision through a local socket before returning its Markdown report. A verified fix uses `fixed`, a maintainer decision uses `needs-human` with a question, and a blocked check uses `blocked` with a reason. If OpenCode exits successfully without submitting a decision, the worker asks once in the same session for the result based on existing evidence.
+The hosted author submits its decision through a local socket before returning its Markdown report. A verified fix uses `fixed`, a maintainer decision uses `needs-human` with a question, and a blocked check uses `blocked` with a reason. If OpenCode exits successfully without submitting a decision and no review needs recovery, the worker asks once in the same session for the result based on existing evidence.
 If an interactive form interrupts the engineering author (`unanswered-form`), the worker discards any submission from that turn and resumes the original session once. The author finishes pending checks and submits a fresh result, including any unresolved maintainer question.
 The worker reports a blocker in the issue if the form recurs, the session is unavailable, or the second turn ends without a decision. If OpenCode fails during recovery, check the provider error category or exit status in the issue and inspect `runtime-failure.json` in the author evidence.
 The report preserves the author responses and describes why the worker stopped.
@@ -103,6 +107,8 @@ The recovery step logs the count of changed paths excluded by the scope policy.
 The artifact's `candidate.patch` starts with a `Base-Commit` line.
 To inspect the work, use a clean checkout at that exact commit, then run `git apply --check --index /path/to/candidate.patch` and `git apply --index /path/to/candidate.patch`.
 The diagnostic patch is separate from the artifact authorized for publication. Publication requires a `fixed` submission and a successful exit from the final author turn.
+
+For a new PR, the worker checks the title and section lengths before accepting the draft. The author can correct a rejected draft in the same turn. Use a scoped `fix` title of up to 95 characters and up to 2,000 characters per section. **Breaking changes** comes first when an upgrade requires action. **User-visible changes** follows **What** when callers can observe a change.
 
 The PR draws its verification steps and observed results from the sealed author report. **How to verify** ends with the end-to-end decision. It names the regression test and target when the run needs that coverage, or explains why the change needs no end-to-end case. If an older or incomplete report lacks the decision, the PR description says so and links to the worker evidence. A publication retry keeps edits to an existing PR description.
 
@@ -152,6 +158,10 @@ After dispatch, the worker checks the requested failures again before accepting 
 The engineering author receives the job link and diagnostic evidence for each identifiable test, build, or lint failure. When review feedback and CI failures arrive together, the author handles both in one revision. If a check has failed while another required check is running, the coordinator defers a new review. Once the review is ten minutes old, the next workflow event, manual run, or daily scan can send it to the author while CI finishes.
 
 A confirmed runner or service failure can trigger one retry of the failed jobs without calling a model. The coordinator leaves a note on the PR when a failure needs manual diagnosis or the same diagnostic returns after an automatic repair. If another test starts failing in that job, the author can address the new test in the same pass. For source errors, the comparison uses the reported file and location. Moving the error to a different line can trigger a new repair.
+
+An author can submit `no-change` after reviewing and verifying the unchanged PR head. The revision comment links to the evidence and summarizes the checks. The branch stays untouched. An empty `fixed` submission cannot authorize a retry.
+
+For CI feedback, the author must report two passing runs of the failing scenario. The coordinator can retry one job and its dependents when a single Playwright case timed out waiting for deployment state and every missing chain had no runtime state. An explicit deployment failure in the same assertion requires a maintainer check. The same job must still be failing on its first attempt. The automatic revision must cover that failure alone. A repeated failure needs a maintainer check even when a new failure also triggers a revision.
 
 If the head changes during a revision, the coordinator asks the reviewer to confirm any outstanding feedback on the old head. The maintainer resolves review threads and decides when to merge.
 

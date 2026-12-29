@@ -52,7 +52,7 @@ func sealFixture(t *testing.T, checkpoint Checkpoint, status, summary string) (H
 			t.Fatal(err)
 		}
 	}
-	write("report.json", map[string]any{"status": status, "workflow": "fix-issue", "summary": summary})
+	write("report.json", map[string]any{"candidate": map[string]string{"id": strings.Repeat("a", 64)}, "status": status, "workflow": "fix-issue", "summary": summary})
 	if status == "author-reported-fixed" {
 		write("candidate.json", map[string]any{"version": 1, "baseSha": checkpoint.Contract.BaseSHA, "files": []map[string]string{{"path": "engine/a", "mode": "100644", "content": "aGVsbG8="}}})
 	}
@@ -384,5 +384,25 @@ func TestHostedFailedJobRerunGetsFreshCheckpoint(t *testing.T) {
 	state := actionReadState(t, api)
 	if state.HostedCandidate == nil || state.HostedCandidate.Run != retry.Run {
 		t.Fatal("candidate is not bound to the replacement run", state.Phase)
+	}
+}
+
+func TestNoChangeRequiresRevisionCheckpointAndNoCandidate(t *testing.T) {
+	cp := Checkpoint{Mode: "hosted", SchemaVersion: SchemaVersion, RevisionSHA256: strings.Repeat("c", 64)}
+	cp.Contract.BaseSHA = strings.Repeat("b", 40)
+	result, dir := sealFixture(t, cp, "no-change", "The case passed twice.")
+	if result.CandidateSHA256 != "" || result.Outcome != "no-change" || result.Summary != "The case passed twice." {
+		t.Fatalf("sealed no-change result = %+v", result)
+	}
+	initial := cp
+	initial.RevisionSHA256 = ""
+	if _, err := SealHostedResult(initial, dir); err == nil {
+		t.Fatal("accepted no-change for an initial fix")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "candidate.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadHostedResult(dir); err == nil {
+		t.Fatal("accepted a candidate with a no-change result")
 	}
 }
