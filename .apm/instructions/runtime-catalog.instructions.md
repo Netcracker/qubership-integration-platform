@@ -35,7 +35,7 @@ mvn -pl runtime-catalog checkstyle:check
 
 ### Architecture Overview
 
-**Single-module Spring Boot 4.1.1 application** (Java 21, Maven) that serves as the runtime catalog for the Qubership Integration Platform. It manages integration chains, deployments, and library elements, publishing deployment configurations to Consul for consumption by the Integration Engine.
+**Single-module Spring Boot 4.1.1 application** (Java 25, Maven) that serves as the runtime catalog for the Qubership Integration Platform. It manages integration chains, deployments, and library elements, publishing deployment configurations to Consul for consumption by the Integration Engine.
 
 #### Key Layers
 

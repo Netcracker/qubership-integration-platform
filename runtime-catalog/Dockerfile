@@ -1,4 +1,4 @@
-FROM ghcr.io/netcracker/qubership-java-base:21-alpine-2.5.8
+FROM ghcr.io/netcracker/qubership-java-base:25-alpine-latest
 
 USER root
 # The Protobuf toolchain for gRPC specification import comes from target/, where Maven resolves it
@@ -6,7 +6,7 @@ USER root
 # against. protoc is statically linked and needs nothing; the grpc-java plugin is published only as
 # a glibc binary: gcompat supplies its interpreter and the libc it names, and the base image already
 # ships the libstdc++ it links, as a dependency of binutils.
-RUN apk add --no-cache gcompat=1.1.0-r4
+RUN apk add --no-cache gcompat=1.1.0-r5
 COPY --chmod=755 target/protobuf-toolchain/bin/ /usr/bin/
 COPY target/protobuf-toolchain/include/ /usr/include/
 
