@@ -38,7 +38,7 @@ func TestLargeParentEvidenceFitsTheRecoverablePublicationComment(t *testing.T) {
 	if err != nil || recovered.ID != plan.ID {
 		t.Fatalf("RecoverPlan() = %q, %v, want %q", recovered.ID, err, plan.ID)
 	}
-	if got, want := scheduleBasis(recovered), scheduleBasis(legacy); got != want {
+	if got, want := recovered.ReviewBasis(), legacy.ReviewBasis(); got != want {
 		t.Errorf("recovered schedule basis = %q, want %q", got, want)
 	}
 }
@@ -53,8 +53,8 @@ func TestLegacyParentPublicationKeepsItsPlanAndScheduledBasis(t *testing.T) {
 	plan := legacy
 	plan.compactRelationshipEvidence()
 	plan = bindRelationshipPlan(plan)
-	if plan.ID == legacyID || scheduleBasis(plan) != legacyBasis {
-		t.Fatalf("compact plan id = %q, basis = %q, want a new receipt identity with legacy basis %q", plan.ID, scheduleBasis(plan), legacyBasis)
+	if plan.ID == legacyID || plan.ReviewBasis() != legacyBasis {
+		t.Fatalf("compact plan id = %q, basis = %q, want a new receipt identity with legacy basis %q", plan.ID, plan.ReviewBasis(), legacyBasis)
 	}
 	client, api := apiFixture(t, plan)
 	receipt, err := json.Marshal(map[string]any{"plan_id": legacyID, "plan": json.RawMessage(legacyParentReceiptPlan), "applied": true, "decision": "no_change", "status": "completed"})

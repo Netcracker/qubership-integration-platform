@@ -109,6 +109,12 @@ func claimSchedule(ctx context.Context, prepared, basis, actor string) error {
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{"claimed": claimed, "reason": reason, "related": hold})
 }
 
+func manualRefreshAllowed(plan docgithub.Plan) bool {
+	return os.Getenv("DOCS_ALLOW_REFRESH") == "true" &&
+		os.Getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" &&
+		os.Getenv("GITHUB_WORKFLOW_REF") == plan.Repository+"/.github/workflows/agent-docs.yaml@refs/heads/"+plan.DefaultBranch
+}
+
 func schedulerAttempt(plan docgithub.Plan) (docgithub.ScheduledAttempt, error) {
 	branch := "refs/heads/" + plan.DefaultBranch
 	workflow, sameRepo := strings.CutPrefix(os.Getenv("GITHUB_WORKFLOW_REF"), plan.Repository+"/")

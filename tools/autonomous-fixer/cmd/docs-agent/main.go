@@ -223,7 +223,7 @@ func run(ctx context.Context, stdout io.Writer, args []string) error {
 				return e
 			}
 			return json.NewEncoder(stdout).Encode(map[string]any{
-				"base_sha": intake.Plan.BaseSHA, "resolution": true, "publication_checks": []any{},
+				"basis": intake.Plan.ReviewBasis(), "base_sha": intake.Plan.BaseSHA, "resolution": true, "publication_checks": []any{},
 			})
 		}
 		refs := []string{intake.Plan.BaseSHA}
@@ -296,6 +296,7 @@ For each supplemental PR, record its number, the relevant hunk or files, and its
 			return e
 		}
 		return json.NewEncoder(stdout).Encode(map[string]any{
+			"basis":              intake.Plan.ReviewBasis(),
 			"plan_id":            intake.Plan.ID,
 			"base_sha":           intake.Plan.BaseSHA,
 			"complete":           packet.Complete,
@@ -470,6 +471,7 @@ For each supplemental PR, record its number, the relevant hunk or files, and its
 		opts := docgithub.PublishOptions{Actor: *actor, Apply: *apply, SourcePath: *source}
 		if args[0] == "publish" {
 			opts.Attempt = workflowAttempt(plan.Repository)
+			opts.ManualRefresh = manualRefreshAllowed(plan)
 			opts.PreviousUsage = previous
 			result, e := docgithub.Publish(ctx, client, plan, *runDir, opts)
 			if e != nil {

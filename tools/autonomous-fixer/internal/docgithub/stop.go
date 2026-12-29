@@ -27,7 +27,7 @@ func RecordScheduleStop(ctx context.Context, c *Client, plan Plan, stop Schedule
 	}
 	claimAttempt, ok := plan.workflowAttempt()
 	if !ok || stop.Current.RunID != claimAttempt.RunID || stop.Current.Attempt < claimAttempt.Attempt ||
-		plan.Repository != c.Repository || stop.Basis != scheduleBasis(plan) {
+		plan.Repository != c.Repository || stop.Basis != plan.ReviewBasis() {
 		return false, fmt.Errorf("documentation stop does not match the claimed run and basis")
 	}
 	if err := stop.Signature.Validate(); err != nil {

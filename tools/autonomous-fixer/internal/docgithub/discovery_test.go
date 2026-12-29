@@ -250,7 +250,7 @@ func TestScheduleDiscoveryReportsEligibleAndSkippedWithoutWriting(t *testing.T) 
 			wantSkipped := []ScheduleSkip{{Reason: "outside-repository"}, {Issue: 2, Reason: "outside-doc-review"}, {Issue: 3, Reason: "archived"}}
 			wantEligible := []ScheduleCandidate{}
 			if tc.reason == "" {
-				wantEligible = append(wantEligible, ScheduleCandidate{Issue: 1, Basis: scheduleBasis(plan)})
+				wantEligible = append(wantEligible, ScheduleCandidate{Issue: 1, Basis: plan.ReviewBasis()})
 			} else {
 				skip := ScheduleSkip{Issue: 1, Reason: tc.reason}
 				if tc.reason == "ambiguous-implementations" || tc.reason == "existing-docs-pr" {
@@ -397,14 +397,14 @@ func TestManualReviewPropagatesGitHubReadFailures(t *testing.T) {
 func TestScheduledClaimDeduplicatesAndRecoversBeforeModelWork(t *testing.T) {
 	c, a, plan := scheduleFixture(t)
 	ctx := context.Background()
-	basis := scheduleBasis(plan)
+	basis := plan.ReviewBasis()
 	differentBase := plan
 	differentBase.BaseSHA = strings.Repeat("c", 40)
-	if scheduleBasis(differentBase) != basis {
+	if differentBase.ReviewBasis() != basis {
 		t.Fatal("an unrelated default branch change replaced the schedule basis")
 	}
 	differentBase.ImplementingPRs = []docpacket.PR{{Number: 8, MergeSHA: strings.Repeat("d", 40), Target: "main"}}
-	if scheduleBasis(differentBase) == basis {
+	if differentBase.ReviewBasis() == basis {
 		t.Fatal("changed implementation retained the previous schedule basis")
 	}
 	claim := func(run int64, applied bool, reason string, commentCount int) {
@@ -499,7 +499,7 @@ func TestScheduleRecoversAfterCancellationBeforeRunnerAssignment(t *testing.T) {
 func TestScheduledClaimRevalidatesIssueBeforeWriting(t *testing.T) {
 	c, a, plan := scheduleFixture(t)
 	a.project = "DONE"
-	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1})
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, plan.ReviewBasis(), "alice", ScheduledAttempt{RunID: 500, Attempt: 1})
 	if err != nil || claimed || (hold == nil || hold.Reason != "outside-doc-review") || a.commentCreates != 0 {
 		t.Fatal(claimed, hold, err, a.commentCreates)
 	}
@@ -509,7 +509,7 @@ func TestScheduleUsesOrganizationPublisherInSplitMode(t *testing.T) {
 	c, api, plan := scheduleFixture(t)
 	api.orgBotLogin = ""
 	ctx := t.Context()
-	basis := scheduleBasis(plan)
+	basis := plan.ReviewBasis()
 	attempt := ScheduledAttempt{RunID: 500, Attempt: 1}
 	if _, err := Discover(ctx, c, c.API, 12, 1); err == nil || !strings.Contains(err.Error(), "AGENT_ORG_BOT_LOGIN") {
 		t.Fatalf("discovery with an empty organization login: %v", err)
@@ -545,7 +545,7 @@ func TestScheduleAllowsANewAssessmentAfterSupersedingStalePublication(t *testing
 	newPlan := oldPlan
 	newPlan.BaseSHA, newPlan.ID = api.head, ""
 	newPlan.ID = Digest(newPlan)
-	basis := scheduleBasis(newPlan)
+	basis := newPlan.ReviewBasis()
 	report, err := Discover(t.Context(), c, c.API, 12, newPlan.IssueNumber)
 	if err != nil || !reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: newPlan.IssueNumber, Basis: basis}}) || api.commentCreates != 1 {
 		t.Fatalf("new assessment eligibility: report=%+v, comments=%d, err=%v", report, api.commentCreates, err)
@@ -567,14 +567,14 @@ func TestCommandDiscoveryAndClaimUseTheSameChecks(t *testing.T) {
 	a.project = "REVIEW"
 	report, err = Discover(t.Context(), c, c.API, 12, 1)
 	if err != nil || len(report.Skipped) != 0 ||
-		!reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: 1, Basis: scheduleBasis(plan)}}) {
+		!reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: 1, Basis: plan.ReviewBasis()}}) {
 		t.Fatal(report, err)
 	}
 	attempt := ScheduledAttempt{RunID: 501, Attempt: 1}
-	if _, _, err = ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "bob", attempt); err == nil || a.commentCreates != 0 {
+	if _, _, err = ClaimSchedule(t.Context(), c, c.API, plan, plan.ReviewBasis(), "bob", attempt); err == nil || a.commentCreates != 0 {
 		t.Fatal("unauthorized command claimed the documentation basis")
 	}
-	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", attempt)
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, plan.ReviewBasis(), "alice", attempt)
 	if err != nil || !claimed || hold != nil || a.commentCreates != 1 {
 		t.Fatal(claimed, hold, err, a.commentCreates)
 	}
@@ -591,7 +591,7 @@ func TestCompletedDocumentationPRDoesNotBlockNewImplementation(t *testing.T) {
 		t.Fatal(err)
 	}
 	report, err := Discover(t.Context(), c, c.API, 12, 1)
-	if err != nil || len(report.Eligible) != 1 || report.Eligible[0].Basis != scheduleBasis(plan) {
+	if err != nil || len(report.Eligible) != 1 || report.Eligible[0].Basis != plan.ReviewBasis() {
 		t.Fatalf("new implementation after a completed documentation PR: %+v, %v", report, err)
 	}
 }
@@ -609,7 +609,7 @@ func TestManualReviewWaitsForUnfinishedPublication(t *testing.T) {
 func TestClaimReportsDocumentationPROpenedAfterPrepare(t *testing.T) {
 	c, api, plan := scheduleFixture(t)
 	api.reference = &referencedPR{state: "OPEN", closes: plan.IssueNodeID, file: "help/docs/readme.md"}
-	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1})
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, plan.ReviewBasis(), "alice", ScheduledAttempt{RunID: 500, Attempt: 1})
 	want := &ReviewHold{Reason: "existing-docs-pr", PullRequests: []int{3}}
 	if err != nil || claimed || !reflect.DeepEqual(hold, want) || api.commentCreates != 0 {
 		t.Fatalf("claim = %t, %+v, %v; want a hold with PR #3 before writing a claim", claimed, hold, err)
@@ -627,7 +627,7 @@ func TestClaimIdentifiesChildAddedAfterPrepare(t *testing.T) {
 	plan = bindRelationshipPlan(plan)
 	api.children = []int{10}
 	api.relatedComments = []issueComment{}
-	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, scheduleBasis(plan), "alice", ScheduledAttempt{RunID: 500, Attempt: 1})
+	claimed, hold, err := ClaimSchedule(t.Context(), c, c.API, plan, plan.ReviewBasis(), "alice", ScheduledAttempt{RunID: 500, Attempt: 1})
 	want := &ReviewHold{Reason: "parent-awaiting-children", Issues: []int{10}}
 	if err != nil || claimed || !reflect.DeepEqual(hold, want) || api.commentCreates != 0 {
 		t.Fatalf("claim = %t, %+v, %v; want a hold with child #10 before writing a claim", claimed, hold, err)
@@ -712,7 +712,7 @@ func TestConfirmedImplementationAllowsSupplementaryReview(t *testing.T) {
 		t.Fatalf("unexpected primary or supplementary evidence: %+v", p)
 	}
 	report, err := Discover(t.Context(), c, c.API, 12, 1)
-	if err != nil || len(report.Eligible) != 1 || report.Eligible[0].Basis != scheduleBasis(p.Plan) || scheduleBasis(original) == scheduleBasis(p.Plan) {
+	if err != nil || len(report.Eligible) != 1 || report.Eligible[0].Basis != p.Plan.ReviewBasis() || original.ReviewBasis() == p.Plan.ReviewBasis() {
 		t.Fatalf("discovery did not pin the supplemental PR: %+v, %v", report, err)
 	}
 	if _, err := Revalidate(t.Context(), c, p.Plan); err != nil {
@@ -807,7 +807,7 @@ func TestDiscoverMergedOnlyReviewsIssuesImplementedByThisPR(t *testing.T) {
 			t.Fatal(report, err)
 		}
 		if want == "" {
-			if len(report.Skipped) != 0 || !reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: 1, Basis: scheduleBasis(plan)}}) {
+			if len(report.Skipped) != 0 || !reflect.DeepEqual(report.Eligible, []ScheduleCandidate{{Issue: 1, Basis: plan.ReviewBasis()}}) {
 				t.Fatal(report)
 			}
 		} else if len(report.Eligible) != 0 || len(report.Skipped) != 1 || report.Skipped[0].Reason != want {
@@ -849,7 +849,7 @@ func TestDiscoverMergedReadsClosingReferenceFromSquashMessage(t *testing.T) {
 		"mergeCommit": map[string]string{"message": "Update the form (#2)\n\nFixes #1, fixes other/repo#9\nSee #8\n\nSigned-off-by: Example"},
 	}
 	report, err := DiscoverMerged(t.Context(), c, c.API, 12, event)
-	want := []ScheduleCandidate{{Issue: 1, Basis: scheduleBasis(plan)}}
+	want := []ScheduleCandidate{{Issue: 1, Basis: plan.ReviewBasis()}}
 	if err != nil || !reflect.DeepEqual(report.Eligible, want) || len(report.Skipped) != 0 {
 		t.Fatalf("DiscoverMerged() = %+v, %v, want only issue #1", report, err)
 	}
@@ -873,7 +873,7 @@ func TestRefreshClaimKeepsOneCommentForTheSameBasis(t *testing.T) {
 	c, api, plan := scheduleFixture(t)
 	ctx := t.Context()
 	attempt := ScheduledAttempt{RunID: 500, Attempt: 1}
-	basis := scheduleBasis(plan)
+	basis := plan.ReviewBasis()
 	api.head = strings.Repeat("c", 40)
 	if claimed, _, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt); !errors.Is(err, ErrRefreshBeforeWrite) || claimed || api.commentCreates != 0 {
 		t.Fatalf("stale claim = %v, %v, comments %d", claimed, err, api.commentCreates)
@@ -899,7 +899,7 @@ func TestRefreshAfterRerunKeepsTheOriginalClaim(t *testing.T) {
 		t.Run(outcome, func(t *testing.T) {
 			c, api, plan := scheduleFixture(t)
 			ctx := t.Context()
-			basis := scheduleBasis(plan)
+			basis := plan.ReviewBasis()
 			first := ScheduledAttempt{500, 1}
 			plan.RequestID, plan.ID = "500:1", ""
 			plan.ID = Digest(plan)
@@ -943,7 +943,7 @@ func TestQueueSkipsWorkStartedOnALaterAttempt(t *testing.T) {
 	ctx := t.Context()
 	plan.RequestID, plan.ID = "500:1", ""
 	plan.ID = Digest(plan)
-	basis := scheduleBasis(plan)
+	basis := plan.ReviewBasis()
 	if ok, hold, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", ScheduledAttempt{500, 1}); !ok || err != nil {
 		t.Fatalf("initial claim = %v, %v, %v, want a new claim", ok, hold, err)
 	}

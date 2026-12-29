@@ -96,19 +96,24 @@ mention in a merged help PR leaves the issue eligible. The queue processes selec
 queue run claims the issue and its implementing changes after preparation. Manual and automatic runs
 share a queue for each issue. Actions runs one applied publication job at a time across the repository.
 
-When `main` changes while an issue waits for a runner, the queue checks the revision from checkout
-before it starts Jev or the author. It prepares the issue again once in the same Actions run.
-The same retry applies if the revision changes during the claim or the publisher rejects a stale
-assessment before writing a result. The new assessment has its own artifacts ending in `-refresh`.
-The queue checks the issue and implementing changes again. If someone reopens a closed issue,
-edits its requirements, or moves it out of **In doc review**, reassessment stops.
-The queue updates the original progress comment if it created one. If the first claim failed
-before the queue posted a comment, check the run summary.
+The queue and manual `run` operations with **Apply** enabled read the latest `main` revision from
+GitHub after installing the tools, just before model work. If the revision differs from the prepared
+one, the workflow skips the model call and prepares the issue again. It retries once in the same run.
+The same retry applies if the queue detects a stale revision while claiming the issue or if the publisher
+rejects a stale assessment before saving publication state. Dry runs, `prepare`, and `reconcile` skip this retry.
 
-**Re-run failed jobs** keeps the original claim and links the result to the latest attempt.
-If both assessments used a model, the signature includes usage from both. It omits totals for incomplete measurements.
-If the second assessment also goes stale, inspect the run before starting a manual review.
-A manual run of **QIP documentation agent** leaves the revision check to the publisher and skips automatic reassessment.
+The second assessment uses fresh source and help. It stops if someone reopens a closed issue,
+moves it out of **In doc review**, or changes its requirements, project item, linked implementation,
+or related reviews (including child issues and the original issue of a duplicate).
+If the issue no longer qualifies, the manual retry fails and the run summary explains why.
+The queue reports the stop in its progress comment when it has one.
+Look for artifacts ending in `-refresh`. If both assessments called a model, the final signature
+includes both attempts and omits totals for incomplete measurements.
+
+If the revision changes again, inspect the run before starting a new assessment.
+For a queue run, **Re-run failed jobs** keeps the original claim and links the result to the latest attempt.
+The queue updates the original progress comment if it created one. If the first claim failed before
+the queue posted a comment, check the run summary.
 
 The progress comment links to the run. The publisher edits that comment when it has a decision. If work or
 publication stops, a final job updates the same comment with the reason and recovery instructions. If GitHub

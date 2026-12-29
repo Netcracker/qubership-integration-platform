@@ -13,7 +13,7 @@ func TestDocumentationWorkflowCredentialsStayInTrustedSteps(t *testing.T) {
 		projectSteps []string
 	}{
 		{
-			file: "agent-docs.yaml",
+			file: "agent-docs-assess.yaml",
 			projectSteps: []string{
 				"Prepare trusted input",
 				"Claim the scheduled documentation basis",
@@ -59,7 +59,7 @@ func TestDocumentationWorkflowCredentialsStayInTrustedSteps(t *testing.T) {
 				}
 			}
 			switch workflow.file {
-			case "agent-docs.yaml":
+			case "agent-docs-assess.yaml":
 				_, call, _ := strings.Cut(source, "\n  workflow_call:\n")
 				call, _, _ = strings.Cut(call, "\npermissions:")
 				for _, name := range []string{"GH_ACCESS_TOKEN", "AGENT_DOCS_GITHUB_TOKEN"} {
@@ -75,7 +75,7 @@ func TestDocumentationWorkflowCredentialsStayInTrustedSteps(t *testing.T) {
 				}
 				_, process, _ := strings.Cut(source, "\n  process:\n")
 				process, _, _ = strings.Cut(process, "\n  reply:\n")
-				if !strings.Contains(process, "uses: ./.github/workflows/agent-docs-item.yaml") {
+				if !strings.Contains(process, "uses: ./.github/workflows/agent-docs.yaml") || !strings.Contains(process, "apply: true") {
 					t.Error("the schedule must call the reusable documentation workflow")
 				}
 				for _, name := range []string{"GH_ACCESS_TOKEN", "AGENT_DOCS_GITHUB_TOKEN"} {
@@ -97,7 +97,7 @@ func TestDocumentationWorkflowCredentialsStayInTrustedSteps(t *testing.T) {
 
 func TestDocumentationPullRequestGatesUseConfiguredPublisher(t *testing.T) {
 	for file, required := range map[string][]string{
-		"agent-docs.yaml": {
+		"agent-docs-assess.yaml": {
 			"AGENT_ORG_BOT_LOGIN: ${{ vars.AGENT_ORG_BOT_LOGIN }}",
 			"if [[ \"$AGENT_USE_ORG_BOT\" == true && -z \"$AGENT_ORG_BOT_LOGIN\" ]]; then",
 		},
@@ -130,7 +130,7 @@ func TestDocumentationPullRequestGatesUseConfiguredPublisher(t *testing.T) {
 }
 
 func TestDocumentationWorkflowRetriesSavedPublication(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".github", "workflows", "agent-docs.yaml"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", ".github", "workflows", "agent-docs-assess.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestDocumentationWorkflowRetriesSavedPublication(t *testing.T) {
 }
 
 func TestDocsWorkSharesOneQueueAcrossIssues(t *testing.T) {
-	data, err := os.ReadFile("../../../../.github/workflows/agent-docs.yaml")
+	data, err := os.ReadFile("../../../../.github/workflows/agent-docs-assess.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,13 +174,20 @@ func TestDocsQueueProcessesEligibleIssuesWhenCommandAuthorizationIsSkipped(t *te
 	}
 }
 
-func TestQueuedDocumentationRefreshesOnceWithTheOriginalBasis(t *testing.T) {
-	data, err := os.ReadFile("../../../../.github/workflows/agent-docs-item.yaml")
+func TestManualAndQueuedDocumentationRefreshOnceWithTheOriginalBasis(t *testing.T) {
+	data, err := os.ReadFile("../../../../.github/workflows/agent-docs.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
 	first, retry, ok := strings.Cut(string(data), "\n  refresh:\n")
-	if !ok || !strings.Contains(first, "allow_refresh: true") || strings.Contains(retry, "allow_refresh: true") {
+	if !ok || !strings.Contains(first, "workflow_dispatch:") || !strings.Contains(first, "workflow_call:") {
+		t.Fatal("manual and queued documentation must share the same two attempts")
+	}
+	_, first, ok = strings.Cut(first, "\n  assess:")
+	if !ok || strings.Contains(first, "\n    if:") {
+		t.Fatal("both entry points must start the initial assessment unconditionally")
+	}
+	if !strings.Contains(first, "allow_refresh: ${{ inputs.apply && inputs.operation == 'run' }}") || strings.Contains(retry, "allow_refresh:") {
 		t.Fatal("only the first assessment may request a new plan")
 	}
 	_, condition, _ := strings.Cut(retry, "\n    if: ")
@@ -190,10 +197,12 @@ func TestQueuedDocumentationRefreshesOnceWithTheOriginalBasis(t *testing.T) {
 	}
 	for _, part := range []string{first, retry} {
 		for _, field := range []string{
-			"uses: ./.github/workflows/agent-docs.yaml",
+			"uses: ./.github/workflows/agent-docs-assess.yaml",
 			"issue: ${{ inputs.issue }}",
-			"scheduled_basis: ${{ inputs.scheduled_basis }}",
-			"binary_id: ${{ inputs.binary_id }}",
+			"operation: ${{ inputs.operation }}",
+			"apply: ${{ inputs.apply }}",
+			"scheduled_basis: ${{ inputs.scheduled_basis || '' }}",
+			"binary_id: ${{ inputs.binary_id || '' }}",
 		} {
 			if !strings.Contains(part, field) {
 				t.Errorf("documentation assessment missing %q", field)
@@ -202,17 +211,34 @@ func TestQueuedDocumentationRefreshesOnceWithTheOriginalBasis(t *testing.T) {
 	}
 }
 
+func TestDocumentationRevisionCheckPrecedesModelWork(t *testing.T) {
+	data, err := os.ReadFile("../../../../.github/workflows/agent-docs-assess.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, work, _ := strings.Cut(string(data), "\n  work:\n")
+	before, call, ok := strings.Cut(work, "- name: Run documentation work")
+	_, check, found := strings.Cut(before, "- name: Check the documentation revision")
+	if !ok || !found || strings.Contains(check, "\n      - ") || !strings.Contains(check, "if: inputs.apply\n") ||
+		!strings.HasPrefix(strings.TrimSpace(call), "if: steps.base.outputs.refresh != 'true'") {
+		t.Fatal("the applied run must check main immediately before model work and skip the call on refresh")
+	}
+}
+
 func TestDocumentationRefreshPreservesClaimAndUsage(t *testing.T) {
 	for filename, keys := range map[string][]string{
-		"agent-docs.yaml": {
-			"if: inputs.apply && inputs.scheduled_basis != ''",
+		"agent-docs-assess.yaml": {
+			"basis: ${{ steps.prepare.outputs.basis }}",
+			"value: ${{ jobs.prepare.outputs.basis }}",
+			"REFRESH_BASIS: ${{ inputs.refresh_basis }}",
 			"REFRESH_FROM_STATE: ${{ inputs.refresh_from_state }}",
 			"issue_state: ${{ steps.prepare.outputs.issue_state }}",
 			"value: ${{ jobs.prepare.outputs.issue_state }}",
 			"inputs.claim_artifact", "inputs.claim_attempt", "inputs.previous_usage",
 			"Record a stopped documentation refresh",
 		},
-		"agent-docs-item.yaml": {
+		"agent-docs.yaml": {
+			"refresh_basis: ${{ needs.assess.outputs.basis }}",
 			"refresh_from_state: ${{ needs.assess.outputs.issue_state }}",
 			"claim_artifact: ${{ needs.assess.outputs.claim_artifact }}",
 			"claim_attempt: ${{ needs.assess.outputs.claim_attempt }}",

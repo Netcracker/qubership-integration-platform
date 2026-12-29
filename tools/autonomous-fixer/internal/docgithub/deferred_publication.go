@@ -26,7 +26,7 @@ func (p *publisher) deferScheduledPublication(ctx context.Context, hold *ReviewH
 		return err
 	}
 	body := signature.Append(fmt.Sprintf("%s\n%s%s -->\n\n%s The queue can assess current help after the pull requests close.\n\n[View the workflow run](%s)",
-		scheduleReceipt(scheduleBasis(p.plan), first), deferredDocumentationPrefix, blocking, hold.Message(p.plan.Repository), p.attempt.url(p.plan.Repository)))
+		scheduleReceipt(p.plan.ReviewBasis(), first), deferredDocumentationPrefix, blocking, hold.Message(p.plan.Repository), p.attempt.url(p.plan.Repository)))
 	if p.claim.Body == body {
 		return nil
 	}
