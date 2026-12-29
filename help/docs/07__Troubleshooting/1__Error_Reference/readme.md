@@ -230,6 +230,10 @@ with `serviceName: "Catalog"` and `errorMessage`:
 Service type is not specified. Expected one of: [INTERNAL, EXTERNAL, IMPLEMENTED]
 ```
 
+A search through `POST /v1/catalog/chains/access-control` or `POST /v2/catalog/actions-log` also returns
+HTTP `400` when a filter condition is not supported for its column. The `errorMessage` lists the
+conditions that the column supports.
+
 Rollout import (`PUT /v3/rollout-import/{snapshotId}`) returns HTTP `202` before the asynchronous
 import starts. When the request includes an `X-Callback-Url` header, Catalog sends the final result
 to that URL. A failed result has status `Rollout Failed` and an `errors` array whose entries use
