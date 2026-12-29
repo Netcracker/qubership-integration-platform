@@ -44,16 +44,22 @@ At the top of the table the following options are available:
   - **Search import instructions** - search box, provides ability to find respective data in the table. To find a particular entity by its id or name, specify criteria in search field and click "**Enter**".
   - ![20](img/setting.svg)- opens pop-up with table properties that allows to adjust visibility and sequence of columns except **Id**.
   - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter instructions by **Id**, **Action**, **Overridden By**, **Labels**, and **Modified At**.
-  - ![20](img/delete.svg) - deletes the import instruction(s), selected via checkbox.
   - ![21](img/cloud-download.svg) - downloads full list of the import instructions.
   - ![20](img/cloud-upload.svg) - opens pop-up, that allows to upload import instructions.
-  - ![20](img/plus.svg)**Add** button - allows to create a new import instruction manually.
+  - ![20](img/delete.svg) - deletes the import instruction(s), selected via checkbox.
+  - **Add Instruction** - opens a form to create an import instruction manually.
 
 ### Create Import Instruction
-To add new import instruction, click "**Add**" button, set up data accordingly and confirm operation with "**Add**" button. As a result of operation, a new record will be created under appropriate section.
+To create an import instruction:
+
+1. Click **Add Instruction**.
+2. Enter the entity ID, select the entity type and action, and enter **Overridden By** when you choose **Override** for a chain.
+3. Click **Save**.
+
+The new instruction appears in the appropriate section.
 
 ### Edit Import Instruction
-To edit import instruction record, click it, type new value and press "**Enter**".
+Click the **Action** or **Overridden By** value to edit it. Choose a new action, or enter a chain ID and press **Enter** to save the **Overridden By** value. If you clear **Overridden By** and press **Enter**, the instruction changes to **Ignore**.
 
 ### Delete Import Instruction(s)
 To delete desired import instruction(s), select all suitable rows in the table via checkbox and click ![20](img/delete.svg) on control panel.
