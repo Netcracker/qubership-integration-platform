@@ -199,6 +199,62 @@ func TestAutomaticRetrievalAtDocsRevision(t *testing.T) {
 			})
 		}
 	})
+	t.Run("source limits on autonomous fixer changes", func(t *testing.T) {
+		git("switch", "-c", "fixer")
+		t.Cleanup(func() { git("switch", "main") })
+		for i := range sourceFileLimit + 1 {
+			write(fmt.Sprintf("ui/src/Use%02d.tsx", i), "WorkerEvent\n")
+		}
+		git("add", "ui")
+		git("commit", "-m", "Add existing consumers")
+		base := git("rev-parse", "HEAD")
+		for _, tc := range []struct {
+			name, extra                       string
+			files, maxSource, maxDiff, maxDoc int
+			wantOptional, wantClassifiable    bool
+		}{
+			{"consumer cap", "", 1, 0, 0, 0, true, true},
+			{"current file cap", ".github/workflows/agent-docs.yaml", sourceFileLimit + 1, 0, 0, 0, true, true},
+			{"byte cap", ".github/workflows/agent-control.yaml", 2, 28, 0, 0, true, true},
+			{"product change", "engine/src/main/Worker.java", 1, 0, 0, 0, false, true},
+			{"other workflow", ".github/workflows/release.yaml", 1, 0, 0, 0, false, true},
+			{"incomplete patch", "", 1, 0, 20, 0, false, false},
+			{"incomplete help", "", 1, 0, 0, 4, false, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				git("switch", "--detach", base)
+				file := "WorkerEvent.go"
+				if tc.files > 1 {
+					file = "publish.go"
+				}
+				for i := range tc.files {
+					write(fmt.Sprintf("tools/autonomous-fixer/internal/fixer/%d/%s", i, file), "package fixer\n")
+				}
+				if tc.extra != "" {
+					write(tc.extra, "updated\n")
+				}
+				git("add", "tools")
+				if tc.extra != "" {
+					git("add", tc.extra)
+				}
+				git("commit", "-m", "Update the worker")
+				sha := git("rev-parse", "HEAD")
+				cfg := Config{
+					RepositoryPath: dir, Repository: "owner/repo", DocsRef: sha, AutoRetrieve: true,
+					DocsPaths: []string{"help/docs/widget.md"}, ResolvePRHead: singleCommitPRHead,
+					Issue:          Issue{Number: 1, Title: "WorkerEvent", PRs: []PR{{Number: 2, MergeSHA: sha, Target: "main"}}},
+					MaxSourceBytes: tc.maxSource, MaxDiffBytes: tc.maxDiff, MaxDocBytes: tc.maxDoc,
+				}
+				got, _, err := Build(t.Context(), cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Complete || got.OnlyMissingMappings || got.OnlyOptionalRetrievalGaps != tc.wantOptional || got.CanClassify() != tc.wantClassifiable {
+					t.Fatalf("complete=%t optional=%t mappings=%t classifiable=%t, want optional=%t classifiable=%t, gaps=%v", got.Complete, got.OnlyOptionalRetrievalGaps, got.OnlyMissingMappings, got.CanClassify(), tc.wantOptional, tc.wantClassifiable, got.Limitations)
+				}
+			})
+		}
+	})
 	t.Run("excerpt from oversized pages", func(t *testing.T) {
 		git("switch", "-c", "large-help")
 		t.Cleanup(func() { git("switch", "main") })

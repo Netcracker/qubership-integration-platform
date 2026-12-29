@@ -15,7 +15,7 @@ import (
 
 type retrievalResult struct {
 	docs, sources, evidence, limitations []string
-	extraSources                         []string
+	extraSources, sourceLimits           []string
 	localLinksCapped                     bool
 }
 type rankedPage struct {
@@ -274,7 +274,7 @@ func retrieve(git func(...string) ([]byte, error), sha string, changed []string,
 		}
 		if len(result.sources) >= sourceFileLimit {
 			result.evidence = append(result.evidence, fmt.Sprintf("Current source omitted: %s exceeds the %d-file candidate limit.", p, sourceFileLimit))
-			result.limitations = append(result.limitations, "Current sources exceeded the file limit.")
+			result.sourceLimits = append(result.sourceLimits, "Current sources exceeded the file limit.")
 			continue
 		}
 		result.sources = append(result.sources, p)
@@ -329,7 +329,7 @@ func (result *retrievalResult) findConsumers(git func(...string) ([]byte, error)
 				seenSources[p] = true
 				if len(seenSources) > sourceFileLimit {
 					result.evidence = append(result.evidence, fmt.Sprintf("Source consumer %s omitted: %d-file candidate limit (identifier %q).", p, sourceFileLimit, name))
-					result.limitations = append(result.limitations, "Source consumers exceeded the file limit.")
+					result.sourceLimits = append(result.sourceLimits, "Source consumers exceeded the file limit.")
 					continue
 				}
 				selected = append(selected, p)
