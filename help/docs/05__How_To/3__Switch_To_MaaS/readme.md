@@ -27,8 +27,8 @@ To enable communication with MaaS in CIP, please follow simple steps mentioned b
   - For **Service Call** element make sure that you've selected correct service (already configured for MaaS via Environment page) and specify parameters according to [Service Call](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/6__Service_Call/readme.md) page.
   - For **AsyncAPI Trigger** element make sure that you've selected correct service (already configured for MaaS via Environment page) and specify parameters according to [AsyncAPI Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/3__AsyncAPI_Trigger/readme.md) page.
 - When working with **Kafka** and **RabbitMQ**:
-  - For **Kafka Trigger** element switch Connection source type to "MaaS" and specify parameters according to [Kafka Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/8__Kafka_Trigger/readme.md) page.
-  - For **RabbitMQ Trigger** element switch Connection source type to "MaaS" and specify parameters according to [RabbitMQ Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/6__RabbitMQ_Trigger/readme.md) page.
+  - For **Kafka Trigger** element switch Connection source type to "MaaS" on the **Parameters** tab and specify parameters according to [Kafka Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/8__Kafka_Trigger/readme.md) page.
+  - For **RabbitMQ Trigger** element switch Connection source type to "MaaS" on the **Parameters** tab and specify parameters according to [RabbitMQ Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/6__RabbitMQ_Trigger/readme.md) page.
   - For **Kafka Sender** element switch Connection source type to "MaaS" and specify parameters according to [Kafka Sender](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/2__Kafka_Sender/readme.md) page.
   - For **RabbitMQ Sender** element switch Connection source type to "MaaS" and specify parameters according to [RabbitMQ Sender](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/1__RabbitMQ_Sender/readme.md) page.
 
