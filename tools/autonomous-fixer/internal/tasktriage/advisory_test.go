@@ -3,6 +3,7 @@ package tasktriage
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -107,8 +108,45 @@ func TestAdvisoryRequestsRedactAndBoundProviderInput(t *testing.T) {
 		strings.Contains(state["known_access_and_scope"].(string), "signed-value") {
 		t.Fatal("request retained unbounded or sensitive inputs")
 	}
-	r := jev.Response{Answers: map[string]jev.Answer{"next_step": answer(req.Questions["next_step"], "ready", .95)}}
-	if selection := Select(p, r); selection.PreReadyAction != "uncertain" {
-		t.Fatal(selection)
+	for _, score := range []float64{.74, .95} {
+		r := jev.Response{Answers: map[string]jev.Answer{"next_step": answer(req.Questions["next_step"], "ready", score)}}
+		if selection := Select(p, r); selection.PreReadyAction != "uncertain" || selection.LeansReady {
+			t.Errorf("Select(truncated issue, %.2f) = %+v, want uncertain without an implementation hint", score, selection)
+		}
+	}
+}
+
+func TestPreReadyThresholdOnlyChangesImplementationAdvice(t *testing.T) {
+	p := Packet{Phase: "pre-ready", TaskID: "issue", Task: "Restore the title of the Help tab."}
+	req, err := Build(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		choice string
+		score  float64
+		want   string
+		lean   bool
+	}{
+		{"ready", .45, "uncertain", false},
+		{"ready", .69, "uncertain", true},
+		{"ready", .74, "uncertain", true},
+		{"ready", .75, "ready", false},
+		{"diagnose", .70, "diagnose", false},
+		{"request_info", .70, "request_info", false},
+	} {
+		t.Run(fmt.Sprintf("%s-%.2f", tc.choice, tc.score), func(t *testing.T) {
+			r := jev.Response{Answers: map[string]jev.Answer{
+				"next_step":           answer(req.Questions["next_step"], tc.choice, tc.score),
+				"missing_information": answer(req.Questions["missing_information"], "expected_behavior", .70),
+			}}
+			got := Select(p, r)
+			if got.LeansReady != tc.lean {
+				t.Errorf("Select() leans ready = %t, want %t", got.LeansReady, tc.lean)
+			}
+			if got.PreReadyAction != tc.want || got.MissingInformation != "expected_behavior" {
+				t.Errorf("Select() = %+v, want %s and expected_behavior", got, tc.want)
+			}
+		})
 	}
 }

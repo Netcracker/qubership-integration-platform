@@ -19,7 +19,7 @@ func (f *fake) Classify(_ context.Context, r jev.Request) (jev.Response, error) 
 	return response(r), f.err
 }
 func response(r jev.Request) jev.Response {
-	out := jev.Response{ID: "request", Model: jev.DefaultModel, Answers: map[string]jev.Answer{}}
+	out := jev.Response{ID: "request", Model: r.Model, Answers: map[string]jev.Answer{}}
 	for id, q := range r.Questions {
 		choice := "uncertain"
 		out.Answers[id] = answer(q, choice, 1)

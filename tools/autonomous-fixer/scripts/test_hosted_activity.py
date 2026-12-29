@@ -20,6 +20,11 @@ class ActivityLogTest(unittest.TestCase):
                 ("write", {"filePath": "private", "content": "secret"}),
                 ("bash", {"command": "npm test -- secret"}),
                 ("task", {"prompt": "secret"}),
+                ("shell", {"command": "go test ./... -- secret"}),
+                ("read", {"path": "ui/chip.css"}),
+                ("read", {"path": "/private/secret"}),
+                ("patch", {"patch": "secret"}),
+                ("subagent", {"prompt": "secret"}),
             ):
                 part = {"tool": tool, "state": {"status": "completed", "input": args}}
                 events.append(json.dumps({"type": "tool_use", "part": part}).encode())
@@ -34,8 +39,30 @@ class ActivityLogTest(unittest.TestCase):
                     "author | write | completed",
                     "author | bash npm test | completed",
                     "author | task | completed",
+                    "author | shell go test | completed",
+                    "author | read ui/chip.css | completed",
+                    "author | read | completed",
+                    "author | patch | completed",
+                    "author | subagent | completed",
                 ],
             )
             self.assertEqual(list(log.lines()), [])
             (root / "result/step-0002-author").symlink_to(stage)
             self.assertEqual(list(log.lines()), [])
+
+    def test_background_shell_launch_does_not_report_completion(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stage = root / "result/step-0001-author"
+            stage.mkdir(parents=True)
+            state = {
+                "status": "completed",
+                "input": {"command": "npm test -- secret"},
+                "metadata": {"metadata": {"status": "running", "shellID": "sh_2"}},
+            }
+            event = {"type": "tool_use", "part": {"tool": "shell", "state": state}}
+            (stage / "stdout.jsonl").write_text(json.dumps(event) + "\n")
+            self.assertEqual(
+                list(ActivityLog(root, root, set()).lines()),
+                ["author | shell npm test | running"],
+            )

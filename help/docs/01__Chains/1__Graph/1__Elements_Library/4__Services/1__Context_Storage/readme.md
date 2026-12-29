@@ -10,7 +10,7 @@ Context Storage provides an ability to manage context data through the chain usi
 ## User Interface
 
 ---
-### "Operations" Tab
+### "Operation" Tab
 | Parameter                        | Mandatory | Data Type | Description                                                                                                                                                                                                                                                                                                                  | Sample                |
 |----------------------------------|-----------|-----------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------|
 | Context Storage                  | M         | List      | Parameter to choose particular Context Service from the list of available ones.                                                                                                                                                                                                                                              | Redis context storage |

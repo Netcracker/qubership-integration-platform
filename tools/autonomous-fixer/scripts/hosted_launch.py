@@ -23,7 +23,14 @@ PRODUCT_ENVIRONMENT = {
     "PLAYWRIGHT_BROWSERS_PATH",
     "npm_config_cache",
 }
-OPENCODE_VERSION = "opencode v2.2.6"
+OPENCODE_VERSION = (
+    (
+        Path(__file__).resolve().parents[1]
+        / "internal/experimentruntime/opencode.version"
+    )
+    .read_text(encoding="ascii")
+    .strip()
+)
 
 
 def profile(settings, review=False):

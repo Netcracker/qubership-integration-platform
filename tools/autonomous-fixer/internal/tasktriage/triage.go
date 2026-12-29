@@ -16,6 +16,7 @@ import (
 )
 
 const Version = "engineering-triage-v12"
+const archivedModel = "typesafe/jev-1.14"
 
 type Candidate struct {
 	ID   string `json:"id"`
@@ -47,6 +48,7 @@ type Failure struct {
 	Log                   string    `json:"log,omitempty"`
 }
 type Packet struct {
+	PreReadyModel      string             `json:"pre_ready_model,omitempty"`
 	CoverageEvidence   []CoverageEvidence `json:"coverage_evidence,omitempty"`
 	ConsumerHints      []ConsumerHint     `json:"consumer_hints,omitempty"`
 	MandatoryReviews   []string           `json:"mandatory_reviews,omitempty"`
@@ -71,6 +73,7 @@ type Packet struct {
 	Limitations        []string           `json:"limitations,omitempty"`
 }
 type Selection struct {
+	LeansReady              bool              `json:"leans_ready,omitempty"`
 	PreReadyAction          string            `json:"pre_ready_action,omitempty"`
 	MissingInformation      string            `json:"missing_information,omitempty"`
 	CoverageAssessment      map[string]string `json:"coverage_assessment,omitempty"`
@@ -208,7 +211,7 @@ func Build(p Packet) (jev.Request, error) {
 	default:
 		return jev.Request{}, fmt.Errorf("unknown triage phase %q", p.Phase)
 	}
-	return jev.Request{Model: jev.DefaultModel, State: map[string]any{"consumer_hints": p.ConsumerHints, "mandatory_reviews": p.MandatoryReviews, "diff_coverage": p.DiffCoverage, "ignored_search_lines": p.IgnoredSearchLines, "source_hints": p.SourceHints, "search_terms": p.SearchTerms, "search_limited": p.SearchLimited, "task": classificationTask, "excluded_task_lines": excludedLines, "source_available": p.SourceAvailable, "context": p.Context, "changed_paths": p.ChangedPaths, "diff": p.Diff, "contract": p.Contract, "failure": p.Failure, "candidates": p.Candidates, "limitations": p.Limitations}, Questions: q}, nil
+	return jev.Request{Model: archivedModel, State: map[string]any{"consumer_hints": p.ConsumerHints, "mandatory_reviews": p.MandatoryReviews, "diff_coverage": p.DiffCoverage, "ignored_search_lines": p.IgnoredSearchLines, "source_hints": p.SourceHints, "search_terms": p.SearchTerms, "search_limited": p.SearchLimited, "task": classificationTask, "excluded_task_lines": excludedLines, "source_available": p.SourceAvailable, "context": p.Context, "changed_paths": p.ChangedPaths, "diff": p.Diff, "contract": p.Contract, "failure": p.Failure, "candidates": p.Candidates, "limitations": p.Limitations}, Questions: q}, nil
 }
 func Digest(v any) string {
 	b, _ := json.Marshal(v)

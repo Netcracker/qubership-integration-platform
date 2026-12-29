@@ -58,6 +58,7 @@ jobs:
       issues: write
       pull-requests: read
     env:
+      AGENT_TRIAGE_JEV_MODEL: ${{ vars.AGENT_TRIAGE_JEV_MODEL }}
       ISSUE_NUMBER: ${{ github.event_name == 'issues' && github.event.issue.number || inputs.issue }}
       ASSESSMENT_SNAPSHOT: ${{ inputs.assessment_snapshot }}
       ENGINEER_DECISION: ${{ inputs.engineer_decision }}

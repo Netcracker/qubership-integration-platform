@@ -36,7 +36,7 @@ func fakeRuntime(t *testing.T, body string) string {
 		t.Fatal(e)
 	}
 	for _, runtime := range []string{"codex", "opencode"} {
-		version := map[string]string{"codex": "codex-cli 0.166.0", "opencode": "opencode v2.2.6"}[runtime]
+		version := map[string]string{"codex": "codex-cli 0.166.0", "opencode": "opencode v2.6.7"}[runtime]
 		header := "#!/bin/sh\nset -eu\nif [ \"${1:-}\" = --version ]; then printf '%s\\n' '" + version + "'; exit 0; fi\n"
 		if e := os.WriteFile(filepath.Join(root, "bin", runtime), []byte(header+body), 0700); e != nil {
 			t.Fatal(e)

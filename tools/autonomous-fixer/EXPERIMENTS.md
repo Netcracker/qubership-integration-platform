@@ -66,7 +66,7 @@ The readiness manifest binds the source commit, issue, and role profile to hashe
 
 The local experiment adapter requires ChatGPT subscription authentication for Codex. It copies the selected login into the isolated runtime directory and removes the copy after execution. Free OpenCode profiles inherit no provider credentials and have no paid-provider fallback.
 
-The runtime version is checked before inference: Codex 0.166.0 and OpenCode 2.2.6. OpenCode 2.2.6 fixes premature CLI exit while background shell commands are running. The recorder saves stdout JSONL, stderr, session files, timing, available token data, and host resource samples. Those samples include other host processes and the Docker VM; they are not a measurement of a GitHub runner limited to four CPUs and 16 GB.
+The experiment checks for Codex 0.166.0 or OpenCode 2.6.7 before inference. The recorder saves stdout JSONL, stderr, session files, timing, available token data, and host resource samples. Those samples include other host processes and the Docker VM; they are not a measurement of a GitHub runner limited to four CPUs and 16 GB.
 
 Exit zero never becomes an issue-success verdict. Explicit runtime errors, incomplete events, and unknown measurements remain visible. OpenCode CLI output omits the full execution-success event; per-step completion, background waits, and retries are not promoted to task success.
 

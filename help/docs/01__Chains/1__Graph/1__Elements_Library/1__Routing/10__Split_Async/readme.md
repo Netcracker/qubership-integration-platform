@@ -27,9 +27,15 @@
 
 ## Troubleshoot a missing branch
 
+A successful main flow does not guarantee that every branch finished. The branch records in the engine logs show which branches did not complete.
+
+### Enable INFO logging
+
 Set **Log level** to **Info** on the chain's **Logging** tab. The engine's global service log level must also allow `INFO`; the chain setting cannot override it. If the global level filters out `INFO`, ask your system administrator to enable it. See [Logging settings](../../../../5__Logging/readme.md).
 
-Run the chain again. In the engine logs, find the session ID and compare the branch IDs in the start and finish messages.
+### Compare the branch records
+
+Run the chain again. In the engine logs, find the session ID and compare the branch IDs in the start and finish messages:
 
 ```text
 Scheduling Split Async branch (thread 'main', unfinished flows: 2).
@@ -37,8 +43,12 @@ Split Async branch 'notify' started (thread 'worker-1', unfinished flows: 2).
 Split Async branch 'notify' finished with status COMPLETED NORMALLY (thread 'worker-1', unfinished flows: 1).
 ```
 
+The engine logs each scheduling attempt before it submits the branch to Camel. This message has no branch ID and does not confirm that Camel accepted the task.
+
 The unfinished flow count includes the main flow until it finishes and each branch from its scheduling attempt until completion. Queued branches count even while they wait for a worker.
 
-The engine logs each scheduling attempt before it submits the branch to Camel. This message has no branch ID and does not confirm that Camel accepted the task. If a branch has no start message, check the engine logs around the scheduling attempt. If it started but has no finish message, check the logs after the start time.
+### Look for the cause
 
-Look for an `ERROR` such as `Uncaught failure in Camel async task on thread 'worker-1'`. Check the thread name, timestamp, and stack trace to determine whether the failure affected the branch. A successful main flow does not guarantee that every branch finished.
+- If a branch has no start message, check the engine logs around its scheduling attempt.
+- If a branch started but has no finish message, check the engine logs after the start time.
+- Look for an `ERROR` such as `Uncaught failure in Camel async task on thread 'worker-1'`. Check the thread name, timestamp, and stack trace to determine whether the failure affected the branch.

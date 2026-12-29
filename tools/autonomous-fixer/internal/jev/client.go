@@ -18,7 +18,7 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/openrouterusage"
 )
 
-const DefaultModel = "typesafe/jev-1.14"
+const DefaultModel = "typesafe/jev-1.16"
 const defaultEndpoint = "https://openrouter.ai/api/alpha/decisions"
 const maxResponseBytes = 2 << 20
 
@@ -193,9 +193,24 @@ func (c *Client) Classify(ctx context.Context, request Request) (Response, error
 	}
 	return result, nil
 }
-func validateRequest(r Request) error {
-	if !modelPattern.MatchString(r.Model) {
+
+func PinnedModel(model string) (string, error) {
+	if model == "" {
+		return DefaultModel, nil
+	}
+	return model, validateModel(model)
+}
+
+func validateModel(model string) error {
+	if !modelPattern.MatchString(model) {
 		return errors.New("an explicit typesafe/jev model version is required")
+	}
+	return nil
+}
+
+func validateRequest(r Request) error {
+	if err := validateModel(r.Model); err != nil {
+		return err
 	}
 	if len(r.Questions) == 0 {
 		return errors.New("Decisions request requires questions")

@@ -139,6 +139,9 @@ func (p *progressRecorder) finish(status string, exitCode int) error {
 		p.pending = nil
 	}
 	p.state.Status = status
+	if p.options.Runtime == "opencode" {
+		clear(p.commands)
+	}
 	if p.options.Runtime == "command" {
 		now := time.Now().UTC()
 		command := p.commands["process"]
@@ -212,7 +215,8 @@ func (w progressWriter) Write(data []byte) (int, error) {
 
 func (p *progressRecorder) event(line []byte, now time.Time) {
 	var e struct {
-		Type string `json:"type"`
+		Type string                      `json:"type"`
+		Jobs []struct{ ID, Kind string } `json:"jobs"`
 		Item struct {
 			ID       string `json:"id"`
 			Type     string `json:"type"`
@@ -224,13 +228,21 @@ func (p *progressRecorder) event(line []byte, now time.Time) {
 		Part struct {
 			Type   string `json:"type"`
 			CallID string `json:"callID"`
+			ID     string `json:"id"`
 			Tool   string `json:"tool"`
 			State  struct {
 				Status string `json:"status"`
 				Input  struct {
 					Command string `json:"command"`
 				} `json:"input"`
-				Output string `json:"output"`
+				Output   string                     `json:"output"`
+				Time     struct{ Start, End int64 } `json:"time"`
+				Metadata struct {
+					Metadata struct {
+						Exit            *int `json:"exit"`
+						Status, ShellID string
+					} `json:"metadata"`
+				} `json:"metadata"`
 			} `json:"state"`
 		} `json:"part"`
 	}
@@ -240,6 +252,22 @@ func (p *progressRecorder) event(line []byte, now time.Time) {
 	}
 	p.state.EventCount++
 	p.state.LastEventAt = &now
+	if p.options.Runtime == "opencode" {
+		if e.Type == "background_wait" {
+			waiting := map[string]CommandProgress{}
+			for _, job := range e.Jobs {
+				if job.Kind == "shell" && job.ID != "" {
+					shell := p.commands[job.ID]
+					shell.ID, shell.Status = job.ID, "running"
+					waiting[job.ID] = shell
+				}
+			}
+			p.commands = waiting
+		} else if p.state.LastEventType == "background_wait" {
+			// A new turn ends the wait without reporting individual shell exit codes.
+			clear(p.commands)
+		}
+	}
 	p.state.LastEventType = e.Type
 	p.state.LastTool = ""
 	if p.options.Runtime == "opencode" && e.Type == "tool_use" {
@@ -247,9 +275,18 @@ func (p *progressRecorder) event(line []byte, now time.Time) {
 	}
 	id, command, status, output, exitCode := e.Item.ID, e.Item.Command, e.Item.Status, e.Item.Output, e.Item.ExitCode
 	isCommand := p.options.Runtime == "codex" && e.Item.Type == "command_execution"
-	if p.options.Runtime == "opencode" && e.Type == "tool_use" && e.Part.Tool == "bash" {
+	if p.options.Runtime == "opencode" && e.Type == "tool_use" && (e.Part.Tool == "bash" || e.Part.Tool == "shell") {
 		isCommand = true
 		id, command, status, output = e.Part.CallID, e.Part.State.Input.Command, e.Part.State.Status, e.Part.State.Output
+		if id == "" {
+			id = e.Part.ID
+		}
+		metadata := e.Part.State.Metadata.Metadata
+		exitCode = metadata.Exit
+		if metadata.Status == "running" && metadata.ShellID != "" {
+			delete(p.commands, id)
+			id, status = metadata.ShellID, "running"
+		}
 	}
 	if !isCommand || id == "" {
 		return
@@ -258,6 +295,9 @@ func (p *progressRecorder) event(line []byte, now time.Time) {
 	if !exists {
 		previous = CommandProgress{ID: id, Command: command, StartedAt: now}
 	}
+	if p.options.Runtime == "opencode" && e.Part.State.Time.Start > 0 {
+		previous.StartedAt = time.UnixMilli(e.Part.State.Time.Start).UTC()
+	}
 	if command != "" {
 		previous.Command = command
 	}
@@ -265,6 +305,9 @@ func (p *progressRecorder) event(line []byte, now time.Time) {
 	previous.ExitCode = exitCode
 	previous.OutputExcerpt = tail(output, 4000)
 	if e.Type == "item.completed" || status == "completed" || status == "error" || status == "failed" {
+		if p.options.Runtime == "opencode" && e.Part.State.Time.End > 0 {
+			now = time.UnixMilli(e.Part.State.Time.End).UTC()
+		}
 		previous.FinishedAt = &now
 		p.state.LastCommand = &previous
 		delete(p.commands, id)
