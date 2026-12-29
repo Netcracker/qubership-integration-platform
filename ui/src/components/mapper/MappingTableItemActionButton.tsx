@@ -19,7 +19,7 @@ import { NamespacesEditDialog } from "./NamespacesEditDialog.tsx";
 import { useModalsContext } from "../../Modals.tsx";
 import { DataType, SchemaKind } from "../../mapper/model/model.ts";
 import { OverridableIcon } from "../../icons/IconProvider.tsx";
-import { confirmAndRun } from "../../misc/confirm-utils.ts";
+import { confirmAndRun } from "../../misc/confirm-utils.tsx";
 
 export type MappingTableItemActionButtonProps = {
   elementId: string;

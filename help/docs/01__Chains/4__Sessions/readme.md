@@ -51,7 +51,7 @@ Table contains current chain's sessions, aggregated by correlation identifier, i
     > ℹ️ **After manual [snapshot](../2__Snapshots/readme.md) renaming, current parameter's value will not be updated automatically (even for the new sessions)**. To see updated snapshot name, it is required to redeploy the chain.
 - **Engine** - name of the session engine domain with pod address (without port) in parentheses.
 
-Session statuses already stored before an engine upgrade remain unchanged. The engine does not recalculate them.
+**Status** values already stored before an engine upgrade remain unchanged. The engine does not recalculate them.
 
 **Control panel**
 
@@ -100,16 +100,21 @@ There is also "**Only modified**" switch, available for "**Headers**", "**Exchan
 To retry failed session, find it in the table and click retry ![Redo|20](img/redo.svg) button. Retry can only be performed if at least one [Checkpoint](../1__Graph/1__Elements_Library/3__Composite_Triggers/1__Checkpoint/readme.md) element was configured in the chain at the time of session failure.
 
 ### Export Sessions
-To export session(s) to a **JSON** file, please mark all required sessions via checkbox and click **Export** button ![Download|20](img/cloud-download.svg). To limit the amount of exported data, **Export** button is disabled when all sessions are marked via global checkbox on top of the table. Export is also possible from sessions details window, where all session's steps are presented.
+To export session(s) to a **JSON** file, please mark all required sessions via checkbox and click **Export** button ![Download|20](img/cloud-download.svg). Export is also possible from sessions details window, where all session's steps are presented.
+
+### Delete Sessions
+To delete sessions, select their checkboxes, click **Delete** ![delete](img/delete.svg), and confirm. CIP deletes only the selected sessions, then reloads the table and clears the selection. The checkbox in the table header selects only the sessions loaded so far, not those that load as you scroll further.
+
+> ⚠️ Changing the search or filters doesn't clear the selection, so **Delete** and **Export** can include sessions that the table no longer shows. To clear the selection, click **Refresh** ![Refresh](img/sync.svg).
 
 ## Data Storage
 
 ---
 
-Please refer to the main [logging article] for details about session logs storage aspect.
+For how session logs are stored, see [Platform Logging](../../06__Observability/1__Platform_Logging/readme.md#data-storage).
 
 ## Configuration
 
 ---
 
-Please refer to the main [logging article] for details about session logs configuration and retention settings.
+To configure session logs for a chain, see [Logging](../5__Logging/readme.md). For how long sessions are kept, see [Sessions Retention](../../08__Features/3__Retention_Settings/readme.md#sessions-retention).

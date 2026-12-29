@@ -120,6 +120,9 @@ public final class CamelOptions {
     public static final String MAAS_CLASSIFIER_TENANT_ENABLED = "maasClassifierTenantEnabled";
 
     public static final String SDS_JOB_ID = "jobId";
+    public static final String SDS_CRON_EXPRESSION = "cron";
+    public static final String SDS_FEATURE_PROHIBIT_PARALLEL_RUN = "prohibitParallelRun";
+    public static final String SDS_PARALLEL_RUN_TIMEOUT = "parallelRunTimeout";
 
     public static final String IDEMPOTENCY_PROP = "idempotency";
     public static final String EXPIRY_PROP = "keyExpiry";

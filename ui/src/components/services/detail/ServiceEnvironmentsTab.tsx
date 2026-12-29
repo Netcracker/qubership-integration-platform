@@ -8,7 +8,7 @@ import React, {
 } from "react";
 import { Flex, Radio, Spin, Tag } from "antd";
 import { message } from "../../../misc/antd-app.ts";
-import { confirmAndRun } from "../../../misc/confirm-utils.ts";
+import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
 import {
   Environment,
   EnvironmentRequest,

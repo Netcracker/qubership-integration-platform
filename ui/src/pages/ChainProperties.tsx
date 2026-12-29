@@ -23,7 +23,7 @@ import {
 import { usePermissions } from "../permissions/usePermissions.tsx";
 import { hasPermissions } from "../permissions/funcs.ts";
 import { Require } from "../permissions/Require.tsx";
-import { confirmAndRun } from "../misc/confirm-utils.ts";
+import { confirmAndRun } from "../misc/confirm-utils.tsx";
 
 const { TextArea } = Input;
 const { useForm } = Form;

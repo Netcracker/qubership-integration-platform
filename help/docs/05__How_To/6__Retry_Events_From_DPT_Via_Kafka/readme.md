@@ -72,7 +72,7 @@ Process is being initialized by DPT. Appropriate sessions could be selected in D
 
 ---
 
-During event processing, some specific data could be logged, according to the main [Logging] article.
+During event processing, some specific data could be logged, according to the main [Platform Logging](../../06__Observability/1__Platform_Logging/readme.md) article.
 
 ## Configuration
 

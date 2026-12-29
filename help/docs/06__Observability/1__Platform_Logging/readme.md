@@ -41,15 +41,17 @@ Following table contains list of CIP-specific parameters, that will be added **o
 | chain                   | chain                   | All types of calls                                     | Chain name.                                                                                                                                                             |
 | chain\_element\_id      | chain\_element\_id      | All types of calls                                     | Object id of the element within the chain, that produced the message.                                                                                                   |
 | chain\_element          | chain\_element          | All types of calls                                     | Chain element name.                                                                                                                                                     |
-| element\_id             | element\_id             | JSON session step entries                              | Identifier of the session step.                                                                                                                                         |
-| parent\_element\_id     | parent\_element\_id     | JSON session step entries                              | Identifier of the parent session step. It lets log consumers reconstruct the execution tree.                                                                            |
-| element\_name           | element\_name           | JSON session step entries                              | Name of the chain element or step.                                                                                                                                      |
+| session\_step\_id      | session\_step\_id      | JSON session step entries                              | Identifier of the session step.                                                                                                                                         |
+| session\_parent\_step\_id | session\_parent\_step\_id | JSON session step entries                         | Identifier of the parent session step. It lets log consumers reconstruct the execution tree.                                                                            |
+| session\_step\_name    | session\_step\_name    | JSON session step entries                              | Name of the chain element or step.                                                                                                                                      |
 | session\_log\_details   | session\_log\_details   | JSON session detail entries                            | Selected detail mode: `SENDERS` or `FULL`.                                                                                                                              |
 | log\_type               | log\_type               | Both engines, Runtime Catalog, and Sessions Management | `int` for chain sessions with `session_id` and `chain_id`, `audit` for Runtime Catalog audit records, and `-` otherwise, including deployment logs.                     |
 | `url`                   | `url`                   | Outbound HTTP calls and HTTP Trigger responses         | Target URL for outbound calls. HTTP Trigger responses use the URL of the incoming request.                                                                              |
 | responseCode            | response\_code          | Outbound HTTP calls and HTTP Trigger responses         | HTTP status code for a response, or `-` for an outbound request.                                                                                                        |
 | responseTime            | response\_time          | Outbound HTTP calls and HTTP Trigger responses         | Response time in milliseconds, or `-` for an outbound request.                                                                                                          |
 | direction               | direction               | Outbound HTTP calls and HTTP Trigger responses         | `request` for outbound requests and `response` for responses to inbound or outbound requests.                                                                           |
+
+For existing log consumers, replace `element_id` with `session_step_id`, `parent_element_id` with `session_parent_step_id`, and `element_name` with `session_step_name`.
 
 The incoming request entry for an HTTP Trigger omits `url`, `direction`, the response code, and the response time. A `direction=request` filter matches only outbound requests.
 
@@ -76,7 +78,7 @@ Both engines write an absent value from the logging context, such as `tenant_id`
 
 Two kinds of fields follow their own rules:
 
-- In the Classic Engine, `parent_element_id` of a root session step is `null`.
+- In the Classic Engine, `session_parent_step_id` of a root session step is `null`.
 - When a JSON entry includes `response_code` and `response_time`, both engines use `-` for either value if it is unavailable.
 
 The example shows Classic Engine output.
@@ -106,9 +108,9 @@ The example shows Classic Engine output.
   "domain": "default",
   "domain_type": "CLASSIC",
   "snapshot": "V1",
-  "element_id": "9a52b9dd-2600-4f83-a829-40bb88970235",
-  "parent_element_id": "5dbdd863-1d6e-47d5-9e0c-7b2990d57477",
-  "element_name": "Send order",
+  "session_step_id": "9a52b9dd-2600-4f83-a829-40bb88970235",
+  "session_parent_step_id": "5dbdd863-1d6e-47d5-9e0c-7b2990d57477",
+  "session_step_name": "Send order",
   "session_log_details": "FULL",
   "exchange_properties": "{\"orderStatus\":{\"type\":\"java.lang.String\",\"value\":\"accepted\"}}",
   "exchange_headers": "{\"CamelHttpResponseCode\":\"200\",\"x-request-id\":\"f78bcac12c746f329dd2ed69f21795ed\"}",
@@ -745,7 +747,7 @@ Body
 
 ### Audit Logs
 
-Audit logs are being collected from Catalog and also being sent to Graylog. Logs are presented on **"Audit"** tab, under Admin Tools section. Please refer to main article: [Audit] for more details about window capability.
+Audit logs are being collected from Catalog and also being sent to Graylog. Logs are presented on **"Audit"** tab, under Admin Tools section. Please refer to main article: [Audit](../../03__Admin_Tools/3__Audit/readme.md) for more details about window capability.
 
 **Message format (for CIP microservices storage):**
 

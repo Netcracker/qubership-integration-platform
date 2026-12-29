@@ -32,7 +32,7 @@ import {
   ChainGraphViewControls,
   ChainGraphViewControlsProps,
 } from "../components/graph/ChainGraphViewControls.tsx";
-import { confirmAndRun } from "../misc/confirm-utils.ts";
+import { confirmAndRun } from "../misc/confirm-utils.tsx";
 import ContextMenu from "../components/graph/ContextMenu.tsx";
 import { useChainGraph } from "../hooks/graph/useChainGraph.tsx";
 import { registerGraphCaptureSource } from "../hooks/graph/graphCaptureBridge.ts";

@@ -14,8 +14,9 @@
  * limitations under the License.
  */
 
-package org.qubership.integration.platform.engine.service.deployment.processing.actions.context.create;
+package org.qubership.integration.platform.engine.service.deployment.processing.actions.context.routesloaded;
 
+import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.spring.SpringCamelContext;
 import org.qubership.integration.platform.engine.model.ChainElementType;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants.ChainProperties;
@@ -24,7 +25,7 @@ import org.qubership.integration.platform.engine.model.deployment.update.Deploym
 import org.qubership.integration.platform.engine.model.deployment.update.ElementProperties;
 import org.qubership.integration.platform.engine.service.SdsService;
 import org.qubership.integration.platform.engine.service.deployment.processing.DeploymentProcessingAction;
-import org.qubership.integration.platform.engine.service.deployment.processing.qualifiers.OnAfterDeploymentContextCreated;
+import org.qubership.integration.platform.engine.service.deployment.processing.qualifiers.OnAfterDeploymentContextRoutesLoaded;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.stereotype.Component;
@@ -32,9 +33,10 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 import java.util.Map;
 
+@Slf4j
 @Component
 @ConditionalOnBean(SdsService.class)
-@OnAfterDeploymentContextCreated
+@OnAfterDeploymentContextRoutesLoaded
 public class SdsSchedulerJobsRegistrar implements DeploymentProcessingAction {
     private final SdsService sdsService;
 
@@ -54,6 +56,8 @@ public class SdsSchedulerJobsRegistrar implements DeploymentProcessingAction {
             .filter(SdsSchedulerJobsRegistrar::isSdsTrigger)
             .map(ElementProperties::getProperties)
             .toList();
+        log.debug("Registering {} SDS scheduler jobs for deployment {}",
+            sdsElementsProperties.size(), deploymentInfo.getDeploymentId());
         sdsService.registerSchedulerJobs(context, deploymentInfo, sdsElementsProperties);
     }
 

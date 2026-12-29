@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-const validResponse = `{"id":"decision-1","model":"typesafe/jev-1.14-20261001","provider":"Typesafe","answers":{"route":{"type":"choice","choice":"fix","probabilities":{"fix":0.8,"skip":0.2}}}}`
+const validResponse = `{"id":"decision-1","model":"typesafe/jev-1.16-20261216","provider":"Typesafe","answers":{"route":{"type":"choice","choice":"fix","probabilities":{"fix":0.8,"skip":0.2}}}}`
 
 func testRequest() Request {
 	return Request{Model: DefaultModel, State: map[string]any{"issue": "example"}, Questions: map[string]Question{"route": {Type: "choice", Instructions: "Choose a route", Criteria: map[string]string{"fix": "Repair it", "skip": "Leave it"}}}}
@@ -164,6 +164,14 @@ func TestDecisionsReportsOnlyRecognizedBudgetFailures(t *testing.T) {
 		_, err := client.Classify(t.Context(), testRequest())
 		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "$50") {
 			t.Fatalf("unexpected diagnostic: %v", err)
+		}
+	}
+}
+
+func TestPinnedModelRejectsAliases(t *testing.T) {
+	for _, name := range []string{"typesafe/jev-latest", "openai/gpt-6-luna", "typesafe/jev-1.16\nother"} {
+		if _, err := PinnedModel(name); err == nil {
+			t.Errorf("PinnedModel(%q) accepted an unpinned Jev version", name)
 		}
 	}
 }

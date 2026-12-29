@@ -1,18 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import {
-  Alert,
-  Button,
-  Input,
-  Form,
-  Modal,
-  Table,
-  Tag,
-  Flex,
-  Tooltip,
-  type TableProps,
-} from "antd";
-import { message } from "../../../misc/antd-app.ts";
-import { confirmAndRun } from "../../../misc/confirm-utils.ts";
+import { Alert, Table, Tag, Flex, Tooltip, type TableProps } from "antd";
+import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
 import commonStyles from "../CommonStyle.module.css";
 import styles from "./SecuredVariables.module.css";
 import VariablesTable from "./VariablesTable";
@@ -32,6 +20,10 @@ import { useTableConfiguration } from "../../table/useTableConfiguration.tsx";
 import { AdminToolsHeader } from "../AdminToolsHeader.tsx";
 import { TableToolbar } from "../../table/TableToolbar.tsx";
 import { useVariableFilter } from "../../../hooks/filter/useVariableFilter.ts";
+import { createActionsColumnBase } from "../../table/actionsColumn.ts";
+import { useModalsContext } from "../../../Modals.tsx";
+import { AddSecretDialog } from "./AddSecretDialog.tsx";
+import { AddVariableDialog } from "./AddVariableDialog.tsx";
 
 type SecretRow = { key: string; secret: string };
 
@@ -42,6 +34,7 @@ function secretNameMatchesSearch(secretName: string, term: string): boolean {
 }
 
 export const SecuredVariables: React.FC = () => {
+  const { showModal } = useModalsContext();
   const [searchTerm, setSearchTerm] = useState("");
   const [secrets, setSecrets] = useState<string[]>([]);
   const [defaultSecret, setDefaultSecret] = useState<string>("");
@@ -61,8 +54,6 @@ export const SecuredVariables: React.FC = () => {
   const [selectedKeys, setSelectedKeys] = useState<Record<string, string[]>>(
     {},
   );
-  const [createModalVisible, setCreateModalVisible] = useState(false);
-  const [createForm] = Form.useForm();
   const notificationService = useNotificationService();
   const permissions = usePermissions();
   const [expandedRowKeys, setExpandedRowKeys] = useState<React.Key[]>([]);
@@ -71,14 +62,6 @@ export const SecuredVariables: React.FC = () => {
   const canAddVariableToSecret = useCallback(
     (secret: string) => secret !== defaultSecret,
     [defaultSecret],
-  );
-
-  const getAddVariableTooltipTitle = useCallback(
-    (secret: string) =>
-      canAddVariableToSecret(secret)
-        ? "Add variable"
-        : "Adding new variables to default secret is not allowed",
-    [canAddVariableToSecret],
   );
 
   const showDefaultSecretDeprecationBanner = useMemo(
@@ -92,31 +75,6 @@ export const SecuredVariables: React.FC = () => {
     }
     return "Default secret for secured variables is disabled but still present in this environment. Please migrate to named secrets.";
   }, [defaultSecretRowDisabled]);
-
-  const refreshSecretVariables = useCallback(
-    async (secret: string): Promise<boolean> => {
-      const response = await api.getSecuredVariablesForSecret(secret);
-      if (response.success && response.data) {
-        setVariables((prev) => ({
-          ...prev,
-          [secret]: response.data as Variable[],
-        }));
-        return true;
-      } else {
-        console.error(
-          `Failed to refresh variables for secret ${secret}:`,
-          response.error,
-        );
-        notificationService.requestFailed(
-          response.error?.responseBody.errorMessage ||
-            "Failed to refresh list.",
-          null,
-        );
-        return false;
-      }
-    },
-    [notificationService],
-  );
 
   const loadSecrets = useCallback(async () => {
     setIsLoading(true);
@@ -174,25 +132,22 @@ export const SecuredVariables: React.FC = () => {
   }, [loadSecrets]);
 
   const handleCreateSecret = useCallback(
-    async (values: { secretName: string }) => {
-      const name = values.secretName.trim();
+    async (name: string) => {
       if (!name) return;
       const response = await api.createSecret(name);
       if (response.success) {
-        message.success(`Secret "${name}" created`);
-        setCreateModalVisible(false);
-        createForm.resetFields();
+        notificationService.info(`Secret "${name}" created`);
         await loadSecrets();
       } else {
         console.error("Failed to create secret:", response.error);
-        notificationService.requestFailed(
+        const errorMessage =
           response.error?.responseBody.errorMessage ||
-            "Failed to create secret.",
-          null,
-        );
+          "Failed to create secret.";
+        notificationService.requestFailed(errorMessage, null);
+        throw new Error(errorMessage);
       }
     },
-    [createForm, loadSecrets, notificationService],
+    [loadSecrets, notificationService],
   );
 
   const handleAddVariable = useCallback(
@@ -205,20 +160,24 @@ export const SecuredVariables: React.FC = () => {
         { key, value },
       ]);
       if (response.success) {
-        const refreshed = await refreshSecretVariables(secret);
-        if (refreshed) {
-          setNewVariableKeys((prev) => ({ ...prev, [secret]: false }));
-          message.success("Variable added");
-        }
+        setVariables((prev) => ({
+          ...prev,
+          [secret]: [
+            { key, value: "******" },
+            ...prev[secret].filter((v) => v.key !== key),
+          ],
+        }));
+        setNewVariableKeys((prev) => ({ ...prev, [secret]: false }));
+        notificationService.info("Variable added");
       } else {
-        notificationService.requestFailed(
+        const errorMessage =
           response.error?.responseBody.errorMessage ||
-            "Failed to add variable.",
-          response.error,
-        );
+          "Failed to add variable.";
+        notificationService.requestFailed(errorMessage, response.error);
+        throw new Error(errorMessage);
       }
     },
-    [canAddVariableToSecret, refreshSecretVariables, notificationService],
+    [canAddVariableToSecret, notificationService],
   );
 
   const handleUpdateVariable = useCallback(
@@ -231,31 +190,37 @@ export const SecuredVariables: React.FC = () => {
         { key, value },
       ]);
       if (response.success) {
-        const refreshed = await refreshSecretVariables(secret);
-        if (refreshed) {
-          setEditing(null);
-          setEditingValue("");
-          message.success("Value updated");
-        }
+        setEditing(null);
+        setEditingValue("");
+        notificationService.info("Value updated");
       } else {
-        notificationService.requestFailed(
+        const errorMessage =
           response.error?.responseBody.errorMessage ||
-            "Failed to update variable.",
-          null,
-        );
+          "Failed to update variable.";
+        notificationService.requestFailed(errorMessage, null);
+        throw new Error(errorMessage);
       }
     },
-    [refreshSecretVariables, notificationService],
+    [notificationService],
   );
+
+  const removeVariables = useCallback((secret: string, keys: string[]) => {
+    setVariables((prev) => ({
+      ...prev,
+      [secret]: prev[secret].filter((v) => !keys.includes(v.key)),
+    }));
+    setSelectedKeys((prev) => ({
+      ...prev,
+      [secret]: (prev[secret] ?? []).filter((key) => !keys.includes(key)),
+    }));
+  }, []);
 
   const handleDeleteVariable = useCallback(
     async (secret: string, key: string) => {
       const response = await api.deleteSecuredVariables(secret, [key]);
       if (response.success) {
-        const refreshed = await refreshSecretVariables(secret);
-        if (refreshed) {
-          message.success("Variable deleted");
-        }
+        removeVariables(secret, [key]);
+        notificationService.info("Variable deleted");
       } else {
         console.error("Failed to delete variable:", response.error);
         notificationService.requestFailed(
@@ -265,7 +230,7 @@ export const SecuredVariables: React.FC = () => {
         );
       }
     },
-    [refreshSecretVariables, notificationService],
+    [removeVariables, notificationService],
   );
 
   const handleDeleteSelected = useCallback(async () => {
@@ -286,7 +251,9 @@ export const SecuredVariables: React.FC = () => {
           secret,
           toDelete[secret],
         );
-        if (!response.success) {
+        if (response.success) {
+          removeVariables(secret, toDelete[secret]);
+        } else {
           allSuccessful = false;
           console.error(
             `Failed to delete variables for secret ${secret}:`,
@@ -295,9 +262,7 @@ export const SecuredVariables: React.FC = () => {
         }
       }
 
-      if (allSuccessful) {
-        await loadSecrets();
-      } else {
+      if (!allSuccessful) {
         notificationService.requestFailed(
           "Some selected variables failed to delete. Check console for details.",
           null,
@@ -313,7 +278,7 @@ export const SecuredVariables: React.FC = () => {
         error,
       );
     }
-  }, [selectedKeys, loadSecrets, notificationService]);
+  }, [selectedKeys, removeVariables, notificationService]);
 
   const hasSelected = Object.values(selectedKeys).some(
     (keys) => keys.length > 0,
@@ -351,6 +316,16 @@ export const SecuredVariables: React.FC = () => {
         variables={filteredVariables[secret] || []}
         selectedKeys={selectedKeys[secret] || []}
         isAddingNew={newVariableKeys[secret]}
+        enableCreate={canAddVariableToSecret(secret)}
+        onCreate={() =>
+          showModal({
+            component: (
+              <AddVariableDialog
+                onSubmit={(kv) => handleAddVariable(secret, kv.key, kv.value)}
+              />
+            ),
+          })
+        }
         editingKey={editing?.secret === secret ? editing.key : null}
         editingValue={editing?.secret === secret ? editingValue : ""}
         onStartEditing={(key) => {
@@ -370,9 +345,7 @@ export const SecuredVariables: React.FC = () => {
             });
           }
         }}
-        onConfirmEdit={(key, value) =>
-          void handleUpdateVariable(secret, key, value)
-        }
+        onConfirmEdit={(key, value) => handleUpdateVariable(secret, key, value)}
         onDelete={(key) => void handleDeleteVariable(secret, key)}
         onAdd={(key, value) => void handleAddVariable(secret, key, value)}
         onSelectedChange={(keys) =>
@@ -394,6 +367,8 @@ export const SecuredVariables: React.FC = () => {
       filteredVariables,
       selectedKeys,
       newVariableKeys,
+      canAddVariableToSecret,
+      showModal,
       editing,
       editingValue,
       calculateSecuredScrollHeight,
@@ -413,20 +388,6 @@ export const SecuredVariables: React.FC = () => {
       }
     },
     [notificationService],
-  );
-
-  const openNewVariableEditor = useCallback(
-    (secret: string) => {
-      if (!canAddVariableToSecret(secret)) return;
-      setExpandedRowKeys((keys) =>
-        keys.includes(secret) ? keys : [...keys, secret],
-      );
-      setNewVariableKeys((prev) => ({
-        ...prev,
-        [secret]: true,
-      }));
-    },
-    [canAddVariableToSecret],
   );
 
   const secretListColumns = useMemo<TableProps<SecretRow>["columns"]>(
@@ -451,47 +412,26 @@ export const SecuredVariables: React.FC = () => {
                 </Tag>
               )}
             </div>
-            <div>
-              <Require permissions={{ secret: ["export"] }}>
-                <Tooltip
-                  placement="topRight"
-                  title="Export secret as Helm Chart"
-                >
-                  <LongActionButton
-                    size="small"
-                    type="text"
-                    icon={<OverridableIcon name="cloudDownload" />}
-                    onSubmit={async () => exportHelmChart(secret)}
-                  />
-                </Tooltip>
-              </Require>
-              <ProtectedButton
-                require={{ securedVariable: ["create"] }}
-                tooltipProps={{
-                  placement: "topRight",
-                  title: getAddVariableTooltipTitle(secret),
-                }}
-                buttonProps={{
-                  iconName: "plus",
-                  "data-testid": "secured-variables-add",
-                  size: "small",
-                  type: "text",
-                  disabled: !canAddVariableToSecret(secret),
-                  onClick: () => openNewVariableEditor(secret),
-                }}
-              />
-            </div>
           </div>
         ),
       },
+      {
+        ...createActionsColumnBase<SecretRow>(),
+        render: (_, { secret }) => (
+          <Require permissions={{ secret: ["export"] }}>
+            <Tooltip placement="topRight" title="Export secret as Helm Chart">
+              <LongActionButton
+                size="small"
+                type="text"
+                icon={<OverridableIcon name="cloudDownload" />}
+                onSubmit={async () => exportHelmChart(secret)}
+              />
+            </Tooltip>
+          </Require>
+        ),
+      },
     ],
-    [
-      defaultSecret,
-      exportHelmChart,
-      openNewVariableEditor,
-      getAddVariableTooltipTitle,
-      canAddVariableToSecret,
-    ],
+    [defaultSecret, exportHelmChart],
   );
 
   const {
@@ -508,14 +448,7 @@ export const SecuredVariables: React.FC = () => {
   );
 
   return (
-    <Flex vertical gap={16} className={commonStyles["container"]}>
-      {showDefaultSecretDeprecationBanner && (
-        <Alert
-          type="warning"
-          showIcon
-          message={defaultSecretDeprecationBannerMessage}
-        />
-      )}
+    <Flex vertical className={commonStyles["container"]}>
       <AdminToolsHeader
         title="Secured Variables"
         toolbar={
@@ -531,7 +464,7 @@ export const SecuredVariables: React.FC = () => {
             search={{
               value: searchTerm,
               onChange: setSearchTerm,
-              placeholder: "Search secrets...",
+              placeholder: "Search secrets",
             }}
             filterButton={filterButton}
             actions={
@@ -550,6 +483,7 @@ export const SecuredVariables: React.FC = () => {
                         title: `Delete selected variable(s)?`,
                         content: `Are you sure you want to delete variables(s)?`,
                         onOk: handleDeleteSelected,
+                        okText: "Delete",
                       });
                     },
                     disabled: !hasSelected,
@@ -557,10 +491,18 @@ export const SecuredVariables: React.FC = () => {
                 />
                 <ProtectedButton
                   require={{ secret: ["create"] }}
-                  tooltipProps={{ title: "Add secret", placement: "bottom" }}
+                  tooltipProps={{}}
                   buttonProps={{
-                    iconName: "plus",
-                    onClick: () => setCreateModalVisible(true),
+                    type: "primary",
+                    children: "Add Secret",
+                    onClick: () =>
+                      showModal({
+                        component: (
+                          <AddSecretDialog
+                            onSubmit={(name) => handleCreateSecret(name)}
+                          />
+                        ),
+                      }),
                   }}
                 />
               </>
@@ -569,58 +511,14 @@ export const SecuredVariables: React.FC = () => {
         }
       />
 
-      <Modal
-        title="Create Secret"
-        centered
-        open={createModalVisible}
-        onCancel={() => {
-          createForm.resetFields();
-          setCreateModalVisible(false);
-        }}
-        footer={[
-          <Button
-            key={"cancel"}
-            size="middle"
-            onClick={() => {
-              createForm.resetFields();
-              setCreateModalVisible(false);
-            }}
-          >
-            Cancel
-          </Button>,
-          <Button
-            key={"create"}
-            type="primary"
-            size="middle"
-            htmlType="submit"
-            form="createSecretForm"
-          >
-            Save
-          </Button>,
-        ]}
-      >
-        <Form<{ secretName: string }>
-          id="createSecretForm"
-          layout="vertical"
-          form={createForm}
-          onFinish={(values) => void handleCreateSecret(values)}
-        >
-          <Form.Item
-            name="secretName"
-            label="Name"
-            rules={[
-              {
-                required: true,
-                pattern: /^[a-z][-a-z0-9]*$/,
-                message:
-                  'Please use lower case without special characters. If necessary, use "-" as a separator.',
-              },
-            ]}
-          >
-            <Input placeholder="e.g., my-secret" />
-          </Form.Item>
-        </Form>
-      </Modal>
+      {showDefaultSecretDeprecationBanner && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type="warning"
+          showIcon
+          title={defaultSecretDeprecationBannerMessage}
+        />
+      )}
 
       <Table<SecretRow>
         className="flex-table"
@@ -628,7 +526,9 @@ export const SecuredVariables: React.FC = () => {
         columns={secretListColumnsResized}
         loading={isLoading}
         expandable={{
+          columnWidth: 24,
           expandIcon: treeExpandIcon(),
+          expandedRowClassName: () => styles.expandedSecret,
           expandedRowRender: (record) => expandedRowRender(record.secret),
           rowExpandable: () => true,
           expandedRowKeys,

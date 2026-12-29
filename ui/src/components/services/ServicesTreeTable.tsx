@@ -7,7 +7,7 @@ import React, {
   useState,
 } from "react";
 import { Button } from "antd";
-import { confirmAndRun } from "../../misc/confirm-utils.ts";
+import { confirmAndRun } from "../../misc/confirm-utils.tsx";
 import type {
   FilterDropdownProps,
   TableRowSelection,

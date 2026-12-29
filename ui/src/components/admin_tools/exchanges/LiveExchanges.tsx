@@ -1,7 +1,7 @@
 import { Table } from "antd";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Flex, InputNumber, Space } from "antd";
-import { confirmAndRun } from "../../../misc/confirm-utils.ts";
+import { confirmAndRun } from "../../../misc/confirm-utils.tsx";
 import { OverridableIcon } from "../../../icons/IconProvider.tsx";
 import { treeExpandIcon } from "../../table/TreeExpandIcon.tsx";
 import {

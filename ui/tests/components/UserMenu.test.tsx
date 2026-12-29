@@ -17,7 +17,7 @@ import { ThemeContext } from "../../src/theme/context";
 
 let capturedConfirmOnOk: (() => void | Promise<void>) | undefined;
 
-jest.mock("../../src/misc/confirm-utils.ts", () => ({
+jest.mock("../../src/misc/confirm-utils.tsx", () => ({
   confirmAndRun: (opts: { onOk: () => void | Promise<void> }) => {
     capturedConfirmOnOk = opts.onOk;
   },

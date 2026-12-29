@@ -18,7 +18,7 @@ func TestIncompletePacketSkipsCredentialLookup(t *testing.T) {
 	t.Setenv("OPENROUTER_API_KEY", "")
 	p := doctriage.Packet{ID: "issue-12", Scope: "implementation", Repository: "o/r", Issue: json.RawMessage(`{"number":12}`), Complete: false, Limitations: []string{"source was truncated"}}
 	key := filepath.Join(t.TempDir(), "key-that-does-not-exist")
-	report, e := classifyPacket(context.Background(), p, key)
+	report, e := classifyPacket(context.Background(), p, key, "typesafe/jev-1.16")
 	if e != nil || !doctriage.IsPreflightSkip(report) || report.RequestAttempted || report.Response != nil {
 		t.Fatal(report, e)
 	}
@@ -29,12 +29,14 @@ func TestIncompletePacketSkipsCredentialLookup(t *testing.T) {
 	p.HeadSHA = "head"
 	p.DocsSHA = "docs"
 	p.ChangedPaths = []string{"file"}
-	if _, e = classifyPacket(context.Background(), p, key); e == nil {
+	if _, e = classifyPacket(context.Background(), p, key, "typesafe/jev-1.16"); e == nil {
 		t.Fatal("usable partial packet skipped the provider credential lookup")
 	}
 }
 
 func TestWorkPersistsRouteBeforeWorktreeFailure(t *testing.T) {
+	t.Setenv("AGENT_DOCS_JEV_MODEL", "typesafe/jev-1.13")
+	t.Setenv("AGENT_TRIAGE_JEV_MODEL", "typesafe/jev-1.14")
 	root := t.TempDir()
 	prepared := filepath.Join(root, "prepared")
 	output := filepath.Join(root, "result")
@@ -64,6 +66,17 @@ func TestWorkPersistsRouteBeforeWorktreeFailure(t *testing.T) {
 		"--source", filepath.Join(root, "missing-repo"), "--workspace", filepath.Join(root, "candidate"), "--runtime-config", config})
 	if err == nil || !strings.Contains(err.Error(), "git worktree") {
 		t.Fatalf("work error = %v, want worktree failure", err)
+	}
+	var request struct{ Model string }
+	var report doctriage.Report
+	if err = read(filepath.Join(output, "jev-request.json"), &request); err != nil {
+		t.Fatal(err)
+	}
+	if err = read(filepath.Join(output, "jev-report.json"), &report); err != nil {
+		t.Fatal(err)
+	}
+	if request.Model != "typesafe/jev-1.13" || report.RequestedModel != request.Model {
+		t.Errorf("preflight request = %q, report = %q, want documentation override typesafe/jev-1.13", request.Model, report.RequestedModel)
 	}
 	var routing doctriage.Routing
 	if err = read(filepath.Join(output, "routing.json"), &routing); err != nil {

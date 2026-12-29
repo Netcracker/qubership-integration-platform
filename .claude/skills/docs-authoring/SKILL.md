@@ -64,6 +64,39 @@ implying that other operations on the page are unavailable:
 **`⛔ Not available via the VS Code extension`**
 ```
 
+For a new page whose functionality is confirmed entirely unavailable in the
+VS Code extension, put this note once, directly below the H1 title, instead of
+marking each operation:
+
+```markdown
+> ⛔️ This functionality is not available via the VS Code Extension.
+```
+
+## Arrange a section
+
+When you add to or change a section of a page, reread the whole section.
+Rearrange it when it mixes topics, separates a rule from its exception or
+follow-up, or makes the reader collect one answer from several paragraphs.
+A short section on one topic keeps its shape. Rearranging the section you are
+changing is part of the task.
+
+- Give each topic a subheading that names it, one level below the section
+  heading. A bold label over a run of paragraphs names no topic and cannot be
+  linked.
+- Put topics that apply to every reader before those limited to a protocol,
+  client, or setting, and state that limit in the topic's first sentence.
+- Within a topic, follow the reader's questions: what happens, what the default
+  is, how to change it, what the change affects, and how to apply it.
+- Keep a condition, exception, or warning callout next to the rule it limits.
+- Define a parameter and its default in the page's parameter table, explain its
+  behavior under the topic, and link the two.
+- Use a table when several cases each differ in two or more ways, such as status
+  codes that differ in whether they are retried and how the call ends. Otherwise,
+  write sentences.
+
+After rearranging, compare the old and new text so that no fact, condition, or
+link is lost.
+
 ## Documentation layout
 
 `help/docs/` holds nine top-level sections, each a `NN__Title` folder. Every

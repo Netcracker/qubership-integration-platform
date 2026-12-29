@@ -155,7 +155,7 @@ func Execute(ctx context.Context, root, id, role string, tools ToolPaths, readin
 			return result, err
 		}
 	}
-	expectedVersion := map[string]string{"codex": "codex-cli 0.166.0", "opencode": "opencode v2.2.6"}[run.Profile.Runtime]
+	expectedVersion := map[string]string{"codex": "codex-cli 0.166.0", "opencode": experimentruntime.OpenCodeVersion}[run.Profile.Runtime]
 	versionGuard := fmt.Sprintf(`test "$("$1" --version)" = '%s' || { printf 'Runtime version differs from the prepared profile.\n' >&2; exit 64; }; exec "$@"`, expectedVersion)
 	command.Args = append([]string{"-c", versionGuard, "runtime", command.Program}, command.Args...)
 	command.Program = "/bin/sh"

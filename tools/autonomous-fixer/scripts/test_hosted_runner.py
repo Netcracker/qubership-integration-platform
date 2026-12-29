@@ -441,7 +441,7 @@ class HostedRunnerTest(unittest.TestCase):
             cli("npx", npm_check)
             cli(
                 "opencode",
-                "test -z \"${OPENROUTER_API_KEY:-}\"\necho 'opencode v2.2.6'\n",
+                "test -z \"${OPENROUTER_API_KEY:-}\"\necho 'opencode v2.6.7'\n",
             )
             cli(
                 "work",
