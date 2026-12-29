@@ -125,7 +125,8 @@ When particular specification group name is clicked, the system opens new page w
 - **Source** - specifies the way specification was created. Possible values:
   - **Manual** - uploaded manually.
   - **Discovered** - added as the result of service discovery. This is only applicable to Inner Cloud Services.
-- **Labels** - list of colored labels of the specification.
+- **Labels** - list of colored labels of the specification. Click the cell to add or remove **custom** labels, then
+  press **`Enter`** or click outside the cell to save. **Technical** labels cannot be updated manually.
 - **Used By** - expand, that contains the list of chains, where specification is being utilized. Each chain name under this expand is clickable and navigates to respective chain graph.
 - **Method** - method of the operation, mentioned in the specification (GET, POST, etc.)
 - **URL** - operation path.
