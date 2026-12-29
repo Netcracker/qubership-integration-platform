@@ -149,7 +149,7 @@ The notification **"Variable added"** appears, and the variable is shown at the 
 
 The notification **"Variable added"** appears, and the variable is shown at the top of the secret's table, unless you sorted the table by a column. Reloading the table can change its position.
 
-The default secret has no **Add variable** button, because you cannot add variables to it.
+The default secret has no **Add variable** button in the UI, even when `DEFAULT_SECRET_ENABLED=true`. To add variables through the API, see [Secured Variables API](#secured-variables-api).
 
 > ⚠️ Adding a variable with an existing name replaces its value.
 
@@ -217,6 +217,17 @@ ENV_TYPE: "PROD"
 >
 > - Wrap every numeric key in quotation marks.
 > - Keys and values keep their letter case on import.
+
+## Secured Variables API
+
+When `DEFAULT_SECRET_ENABLED=true`, direct Catalog API callers can manage variables in the default secret through `/api/v1/cip/variables-management/secured-variables`:
+
+- `GET` returns the variable names. It does not return their values.
+- `POST` accepts a JSON object of variable names and values. It adds new names and replaces values for names that already exist.
+- `PATCH /{securedVariableName}` updates an existing variable with the value in the request body.
+- `DELETE?variablesNames=<name>` deletes the named variable. Repeat the `variablesNames` parameter to delete multiple variables.
+
+The UI does not show an **Add variable** control for the default secret.
 
 ## Data Storage
 
