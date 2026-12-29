@@ -1,0 +1,11 @@
+id: "a3a862a1-d4ef-4c6b-a0b2-e4a6d3ca5c8e"
+name: "Legacy Mapper with CDATA terminator"
+description: ""
+modifiedWhen: 1683113761033
+elements:
+  - id: "aeb33bc0-1c7a-4a0c-8893-586da0fc5408"
+    name: "Mapper"
+    element-type: "mapper"
+    properties:
+      mapping:
+        description: "before ]]> between ]]> after"

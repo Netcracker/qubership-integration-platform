@@ -17,7 +17,7 @@
     {{/if-property}}
     {{#if-property 'after' not-empty=''}}
         <setProperty name="internalProperty_asyncValidationSchema">
-            <constant>{{combined-validation-schema 'after'}}</constant>
+            <constant>{{escape (combined-validation-schema 'after')}}</constant>
         </setProperty>
     {{/if-property}}
     <setProperty name="internalProperty_acknowledgeMode">
@@ -42,7 +42,7 @@
     {{/if-property}}
     {{#if-property 'after' not-empty=''}}
         <setProperty name="internalProperty_asyncValidationSchema">
-            <constant>{{combined-validation-schema 'after'}}</constant>
+            <constant>{{escape (combined-validation-schema 'after')}}</constant>
         </setProperty>
     {{/if-property}}
     <step id="{{identifier}}">

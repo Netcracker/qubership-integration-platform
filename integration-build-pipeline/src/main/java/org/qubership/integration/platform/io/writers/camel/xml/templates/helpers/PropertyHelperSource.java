@@ -72,7 +72,7 @@ public class PropertyHelperSource extends BaseHelper {
     public CharSequence cdata(Object parameter) {
         if (parameter != null) {
             return ConfigConstants.CDATA
-                    + parameter.toString()
+                    + parameter.toString().replace("]]>", "]]]]><![CDATA[>")
                     + ConfigConstants.CDATA_CLOSE;
         }
         return null;
