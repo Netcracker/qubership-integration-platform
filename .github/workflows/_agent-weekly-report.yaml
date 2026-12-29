@@ -17,15 +17,21 @@ jobs:
     permissions:
       actions: read
       contents: read
+      issues: read
       pull-requests: read
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: tools/autonomous-fixer/go.mod
+          cache: false
       - name: Write the weekly report
         id: report
         env:
+          AGENT_ORG_BOT_LOGIN: ${{ vars.AGENT_USE_ORG_BOT == 'true' && vars.AGENT_ORG_BOT_LOGIN || '' }}
           GH_TOKEN: ${{ github.token }}
         run: |
           created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '.created_at[0:10]')

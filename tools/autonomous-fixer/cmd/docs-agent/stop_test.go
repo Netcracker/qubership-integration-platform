@@ -2,8 +2,10 @@ package main
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/docgithub"
@@ -61,5 +63,20 @@ func TestDocumentationOutcomeControlsHostedPublication(t *testing.T) {
 		if got != tc.publish || (err != nil) != tc.fail {
 			t.Errorf("documentationOutcome(%q) = %t, %v, want publish=%t, failure=%t", tc.status, got, err, tc.publish, tc.fail)
 		}
+	}
+}
+
+func TestPreviousAssessmentUsageDiagnostics(t *testing.T) {
+	for _, tc := range []struct{ command, input, want string }{
+		{"publish", "{", "unexpected end"},
+		{"record-stop", `{"model":"jev","output":-1}`, "nonnegative"},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			t.Setenv("DOCS_PREVIOUS_USAGE", tc.input)
+			err := run(t.Context(), io.Discard, []string{tc.command, "--apply"})
+			if err == nil || !strings.Contains(err.Error(), "DOCS_PREVIOUS_USAGE") || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%s error = %v, want DOCS_PREVIOUS_USAGE and %q", tc.command, err, tc.want)
+			}
+		})
 	}
 }

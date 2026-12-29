@@ -104,6 +104,11 @@ func validSource(e Event) bool {
 	}
 	return contains(callbackEvents, e.Type) && e.Source.Kind == "workflow"
 }
+
+func (s *State) hasNewerRequirements(e Execution) bool {
+	return s.Replan && e.ContractVersion != s.Contract.Version
+}
+
 func (s *State) executionRun(execution Execution) *RunIdentity {
 	if execution.Run != nil {
 		return execution.Run
@@ -319,8 +324,8 @@ func reduce(previous *State, event Event, context TransitionContext) (Result, er
 		if !observed.terminal() {
 			return reject(unknownWorkerRun)
 		}
-		if event.Type != "retry" || !s.Replan || s.Desired != "running" || !context.RequirementsCurrent ||
-			e.ContractVersion == s.Contract.Version || !Allowed(context.AllowedActors, s.Initiator) {
+		if event.Type != "retry" || s.Desired != "running" || !s.hasNewerRequirements(*e) ||
+			!context.RequirementsCurrent || !Allowed(context.AllowedActors, s.Initiator) {
 			return rejectWorker(finishedWorkerRun)
 		}
 		if reason := retryFreshnessBlock(s, event, context.stateUpdatedAt); reason != "" {

@@ -143,25 +143,38 @@ func (c *GitHubClient) repoPath(path string) (string, error) {
 	return value, nil
 }
 func (c *GitHubClient) send(ctx context.Context, method, path string, body, target any) (githubResponse, error) {
-	result, err := c.sendOnce(ctx, method, path, body, target)
 	if method != http.MethodGet || body != nil {
-		return result, err
-	}
-	switch result.status {
-	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		timer := time.NewTimer(250 * time.Millisecond)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-		case <-timer.C:
-		}
-		if err := ctx.Err(); err != nil {
-			return githubResponse{}, err
-		}
 		return c.sendOnce(ctx, method, path, body, target)
-	default:
-		return result, err
 	}
+	read, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	result, err := c.sendOnce(read, method, path, body, target)
+	for _, delay := range []time.Duration{time.Second, 3 * time.Second} {
+		switch result.status {
+		case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		default:
+			return result, err
+		}
+		select {
+		case <-read.Done():
+		case <-time.After(delay):
+		}
+		if ctx.Err() != nil {
+			return githubResponse{}, ctx.Err()
+		}
+		if read.Err() != nil {
+			break
+		}
+		next, retryErr := c.sendOnce(read, method, path, body, target)
+		if ctx.Err() != nil {
+			return githubResponse{}, ctx.Err()
+		}
+		if read.Err() != nil && retryErr != nil {
+			break
+		}
+		result, err = next, retryErr
+	}
+	return result, err
 }
 
 func (c *GitHubClient) sendOnce(ctx context.Context, method, path string, body, target any) (githubResponse, error) {

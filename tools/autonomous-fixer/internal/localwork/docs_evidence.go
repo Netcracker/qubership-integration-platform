@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,6 +14,37 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/doccycle"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
+
+// A silent command can produce both an empty stream and a separate exit report.
+func omitSilentCheckOutput(checks []workcycle.Result, evidence string) {
+	for i := range checks {
+		check := &checks[i]
+		if check.Outcome != "pass" || len(check.Evidence) < 2 {
+			continue
+		}
+		refs := check.Evidence
+		check.Evidence = slices.DeleteFunc(refs, func(ref string) bool {
+			stem, ok := strings.CutSuffix(ref, ".out")
+			if !ok || !slices.Contains(refs, stem+"-result.txt") {
+				return false
+			}
+			if _, err := resolveEvidenceFile(ref, evidence); doccycle.RejectionCodeOf(err) != string(doccycle.RejectedEvidenceEmpty) {
+				return false
+			}
+			report, err := resolveEvidenceFile(stem+"-result.txt", evidence)
+			if err != nil {
+				return false
+			}
+			data, err := os.ReadFile(report)
+			if err != nil {
+				return false
+			}
+			command, status, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
+			cmd, ok := strings.CutPrefix(command, "command=")
+			return ok && strings.TrimSpace(cmd) != "" && status == "exit_code=0"
+		})
+	}
+}
 
 func repairableDocumentationEvidence(err error) bool {
 	code := doccycle.RejectionCodeOf(err)

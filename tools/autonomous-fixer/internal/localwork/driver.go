@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
@@ -57,7 +58,14 @@ func (d *DocumentationRun) Run(ctx context.Context, inv workcycle.Invocation) (r
 		return response, err
 	}
 	prompt := documentationPrompt(inv, stepEvidence, d.base)
-	if d.Config.Context.AttachmentsAsFiles {
+	if d.Config.Context.AttachmentsAsFiles && inv.Stage == doccycle.AuthorStage && d.Config.DocumentationTriage != nil {
+		triage := d.Config.DocumentationTriage
+		paths := fmt.Sprintf("The working directory is the source checkout. Use absolute paths in file tools. Read the issue packet at %q and the Jev report at %q.", d.taskPath(triage.PacketPath), d.taskPath(triage.ReportPath))
+		if slices.Contains(d.Config.Context.Attachments, "plan.json") {
+			paths += ` Read the plan at "$DOCS_TASK/plan.json".`
+		}
+		prompt = paths + ` In shell commands, use "$DOCS_TASK" for the attachment directory and "$DOCS_ROUTING" for the routing summary.` + "\n\n" + prompt
+	} else if d.Config.Context.AttachmentsAsFiles {
 		prompt += fmt.Sprintf("\nTask attachment directory: %q. Search the selected attachments here for relevant sections.\n", d.Config.TaskDirectory)
 	}
 	if err = os.WriteFile(filepath.Join(dir, "prompt.txt"), []byte(prompt), 0600); err != nil {
@@ -88,6 +96,10 @@ func (d *DocumentationRun) Run(ctx context.Context, inv workcycle.Invocation) (r
 			return response, err
 		}
 		env = append(env, docsEnv...)
+		env = append(env, "DOCS_TASK="+d.Config.TaskDirectory)
+		if d.Config.DocumentationTriage != nil {
+			env = append(env, "DOCS_ROUTING="+filepath.Join(d.Config.OutputDirectory, "routing.json"))
+		}
 	}
 	var stopRelay func()
 	var providerUsage openrouterusage.Recorder
@@ -165,6 +177,9 @@ func (d *DocumentationRun) Run(ctx context.Context, inv workcycle.Invocation) (r
 	}
 	if err = writeJSON(filepath.Join(dir, "response.json"), response); err != nil {
 		return response, err
+	}
+	if inv.Stage == doccycle.AuthorStage {
+		omitSilentCheckOutput(response.Checks, stepEvidence)
 	}
 	echo := response.CandidateID
 	response = normalizeDocumentationResponse(response, inv.Candidate.ID)

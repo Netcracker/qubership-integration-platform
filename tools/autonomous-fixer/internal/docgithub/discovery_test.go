@@ -164,6 +164,10 @@ func (a *scheduleAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		write(map[string]any{"workflow_runs": runs})
 	case strings.HasSuffix(path, "/jobs"):
+		if r.URL.Query().Get("filter") != "all" {
+			http.Error(w, "expected jobs from all attempts", http.StatusBadRequest)
+			return
+		}
 		jobs := a.jobs[strings.TrimSuffix(path, "/jobs")]
 		if jobs == nil {
 			jobs = []any{}
@@ -417,7 +421,7 @@ func TestScheduledClaimDeduplicatesAndRecoversBeforeModelWork(t *testing.T) {
 	a.uncertainComment = true
 	claim(500, true, "", 1)
 	claim(500, true, "", 1)
-	const firstPath = "/actions/runs/500/attempts/1"
+	const firstPath = "/actions/runs/500"
 	first := fixer.WorkflowRun{ID: 500, RunAttempt: 1, HeadRepository: fixer.Repository{FullName: "org/repo"}, HeadBranch: "main", Event: "schedule", Path: scheduleWorkflow, Status: "in_progress"}
 	a.attempts[firstPath] = first
 	claim(501, false, "active-docs-run", 1)
@@ -436,7 +440,7 @@ func TestScheduledClaimDeduplicatesAndRecoversBeforeModelWork(t *testing.T) {
 
 func TestScheduleHistoryRequiresTrustedWorkflowEvent(t *testing.T) {
 	c, api, plan := scheduleFixture(t)
-	const path = "/actions/runs/500/attempts/1"
+	const path = "/actions/runs/500"
 	api.jobs[path] = []any{map[string]any{
 		"name":  "Documentation command / Process documentation issue #1 / Work on documentation issue #1",
 		"steps": []any{map[string]string{"name": "Run documentation work", "status": "completed", "conclusion": "success"}},
@@ -469,7 +473,7 @@ func TestScheduleHistoryRequiresTrustedWorkflowEvent(t *testing.T) {
 
 func TestScheduleRecoversAfterCancellationBeforeRunnerAssignment(t *testing.T) {
 	c, api, plan := scheduleFixture(t)
-	const attemptPath = "/actions/runs/500/attempts/1"
+	const attemptPath = "/actions/runs/500"
 	api.attempts[attemptPath] = fixer.WorkflowRun{ID: 500, RunAttempt: 1, HeadRepository: fixer.Repository{FullName: c.Repository}, HeadBranch: "main", Event: "schedule", Path: scheduleWorkflow, Status: "completed", Conclusion: "cancelled"}
 	for _, tc := range []struct {
 		name   string
@@ -632,7 +636,7 @@ func TestClaimIdentifiesChildAddedAfterPrepare(t *testing.T) {
 
 func TestScheduleHistoryCountsPublicationWithoutModelWork(t *testing.T) {
 	c, api, plan := scheduleFixture(t)
-	const path = "/actions/runs/500/attempts/1"
+	const path = "/actions/runs/500"
 	api.attempts[path] = fixer.WorkflowRun{ID: 500, RunAttempt: 1, HeadRepository: fixer.Repository{FullName: c.Repository}, HeadBranch: "main", Event: "schedule", Path: scheduleWorkflow, Status: "completed"}
 	for _, tc := range []struct{ job, conclusion, want string }{
 		{"Process documentation issue #1 / publish", "failure", "basis-already-attempted"},
@@ -862,5 +866,120 @@ func TestMergeIssuesKeepsEachLocalClosingReference(t *testing.T) {
 	got, err := c.mergeIssues(t.Context(), hook)
 	if err != nil || !slices.Equal(got, []int{1, 3, 4, 5}) {
 		t.Fatalf("mergeIssues() = %v, %v, want issues 1, 3, 4, and 5", got, err)
+	}
+}
+
+func TestRefreshClaimKeepsOneCommentForTheSameBasis(t *testing.T) {
+	c, api, plan := scheduleFixture(t)
+	ctx := t.Context()
+	attempt := ScheduledAttempt{RunID: 500, Attempt: 1}
+	basis := scheduleBasis(plan)
+	api.head = strings.Repeat("c", 40)
+	if claimed, _, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt); !errors.Is(err, ErrRefreshBeforeWrite) || claimed || api.commentCreates != 0 {
+		t.Fatalf("stale claim = %v, %v, comments %d", claimed, err, api.commentCreates)
+	}
+	for _, head := range []string{api.head, strings.Repeat("d", 40)} {
+		api.head = head
+		plan.BaseSHA, plan.ID = head, ""
+		plan.ID = Digest(plan)
+		if claimed, hold, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt); err != nil || !claimed || hold != nil || api.commentCreates != 1 {
+			t.Fatalf("claim at %s = %v, %v, %v, comments %d", head, claimed, hold, err, api.commentCreates)
+		}
+	}
+	plan.IssueTitle += " updated"
+	plan.ID = ""
+	plan.ID = Digest(plan)
+	if claimed, hold, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", attempt); err != nil || claimed || hold == nil || hold.Reason != "basis-changed" || api.commentCreates != 1 {
+		t.Fatalf("changed issue = %v, %v, %v, comments %d", claimed, hold, err, api.commentCreates)
+	}
+}
+
+func TestRefreshAfterRerunKeepsTheOriginalClaim(t *testing.T) {
+	for _, outcome := range []string{"success", "skipped"} {
+		t.Run(outcome, func(t *testing.T) {
+			c, api, plan := scheduleFixture(t)
+			ctx := t.Context()
+			basis := scheduleBasis(plan)
+			first := ScheduledAttempt{500, 1}
+			plan.RequestID, plan.ID = "500:1", ""
+			plan.ID = Digest(plan)
+			if ok, hold, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", first); !ok || hold != nil || err != nil {
+				t.Fatalf("initial claim = %v, %v, %v", ok, hold, err)
+			}
+			const path = "/actions/runs/500"
+			api.attempts[path] = fixer.WorkflowRun{ID: 500, RunAttempt: 1, HeadRepository: fixer.Repository{FullName: plan.Repository}, HeadBranch: "main", Event: "workflow_dispatch", Path: scheduleWorkflow, Status: "completed"}
+			api.jobs[path] = []any{map[string]any{"name": "Documentation #1 / Process documentation issue #1 / Work on documentation issue #1", "steps": []any{map[string]string{"name": "Run documentation work", "status": "completed", "conclusion": outcome}}}}
+			api.head = strings.Repeat("c", 40)
+			next, err := PrepareReview(ctx, c, 1, 12)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fresh := next.Plan
+			fresh.RequestID, fresh.PacketSHA256, fresh.ID = plan.RequestID, plan.PacketSHA256, ""
+			fresh.ID = Digest(fresh)
+			ok, hold, err := ClaimSchedule(ctx, c, c.API, fresh, basis, "alice", ScheduledAttempt{500, 2})
+			if !ok || hold != nil || err != nil || api.commentCreates != 1 {
+				t.Fatalf("refresh claim = %v, %v, %v, comments = %d, want one reused comment", ok, hold, err, api.commentCreates)
+			}
+			for _, attempt := range []ScheduledAttempt{{501, 2}, {500, 2}} {
+				if attempt.RunID == 500 {
+					api.comments = nil
+				}
+				ok, hold, err = ClaimSchedule(ctx, c, c.API, fresh, basis, "alice", attempt)
+				if attempt.RunID == 501 && outcome == "success" {
+					if ok || err != nil || hold == nil || hold.Reason != "basis-already-attempted" || api.commentCreates != 1 {
+						t.Errorf("other run after paid work = %v, %v, %v, comments = %d", ok, hold, err, api.commentCreates)
+					}
+				} else if ok || err == nil || api.commentCreates != 1 {
+					t.Errorf("unowned refresh at %+v = %v, %v, comments = %d", attempt, ok, err, api.commentCreates)
+				}
+			}
+		})
+	}
+}
+
+func TestQueueSkipsWorkStartedOnALaterAttempt(t *testing.T) {
+	c, api, plan := scheduleFixture(t)
+	ctx := t.Context()
+	plan.RequestID, plan.ID = "500:1", ""
+	plan.ID = Digest(plan)
+	basis := scheduleBasis(plan)
+	if ok, hold, err := ClaimSchedule(ctx, c, c.API, plan, basis, "alice", ScheduledAttempt{500, 1}); !ok || err != nil {
+		t.Fatalf("initial claim = %v, %v, %v, want a new claim", ok, hold, err)
+	}
+	const path = "/actions/runs/500"
+	api.attempts[path] = fixer.WorkflowRun{
+		ID: 500, RunAttempt: 2, HeadRepository: fixer.Repository{FullName: plan.Repository},
+		HeadBranch: "main", Event: "workflow_dispatch", Path: scheduleWorkflow, Status: "completed",
+	}
+	job := func(attempt int, result string) any {
+		return map[string]any{
+			"run_attempt": attempt,
+			"name":        "Documentation #1 / Recheck / Process documentation issue #1 / Work on documentation issue #1",
+			"steps":       []any{map[string]string{"name": "Run documentation work", "status": "completed", "conclusion": result}},
+		}
+	}
+	api.jobs[path] = []any{job(1, "skipped"), job(2, "failure")}
+	api.head = strings.Repeat("c", 40)
+	fresh, err := PrepareReview(ctx, c, 1, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := fresh.Plan
+	next.RequestID, next.PacketSHA256, next.ID = plan.RequestID, plan.PacketSHA256, ""
+	next.ID = Digest(next)
+	if ok, hold, err := ClaimSchedule(ctx, c, c.API, next, basis, "alice", ScheduledAttempt{500, 2}); !ok || err != nil || api.commentCreates != 1 {
+		t.Fatalf("rerun claim = %v, %v, %v, comments = %d, want the original claim", ok, hold, err, api.commentCreates)
+	}
+	stop := ScheduleStop{Actor: "alice", Current: ScheduledAttempt{500, 2}, Basis: basis, Reason: "rejected"}
+	if updated, err := RecordScheduleStop(ctx, c, next, stop); !updated || err != nil {
+		t.Fatalf("stop after rejection = %v, %v, want an updated claim", updated, err)
+	}
+	result, err := Discover(ctx, c, c.API, 12, 1)
+	if err != nil || len(result.Eligible) != 0 || len(result.Skipped) != 1 || result.Skipped[0].Reason != "basis-already-attempted" {
+		t.Fatalf("discovery after paid rerun = %+v, %v, want basis-already-attempted", result, err)
+	}
+	if _, err := PrepareReview(ctx, c, 1, 12); err != nil {
+		t.Fatalf("manual preparation after rejected work: %v", err)
 	}
 }

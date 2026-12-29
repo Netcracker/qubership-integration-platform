@@ -243,6 +243,27 @@ def recoveries(url, recovered):
     )
 
 
+def delivery_section(url, checks):
+    if not checks:
+        return ""
+    rows = ""
+    for message, entries in checks.items():
+        targets = " &nbsp; ".join(
+            f'<span style="white-space:nowrap">{link(f"{url}/issues/{issue}", f"#{issue}")} · {link(run, "Run")}</span>'
+            for issue, run in entries
+        )
+        rows += f"""<tr><td style="padding:10px 12px;border-left:3px solid #d99018;background:#fff8e9;font-size:14px">
+        <b>{escape(message)}</b><br><span style="line-height:26px">{targets}</span></td></tr>"""
+    count = sum(map(len, checks.values()))
+    return section(
+        f"Delivery checks &nbsp;·&nbsp; {count}",
+        table(rows)
+        + note(
+            "Worker phases are live. Documentation receipts cover runs started in the report week."
+        ),
+    )
+
+
 def render_email(
     *,
     links,
@@ -255,6 +276,7 @@ def render_email(
     triage,
     docs,
     operations,
+    checks,
 ):
     url, summary_url = links.url, links.summary_url
     tasks, usage = engineering.tasks, engineering.usage
@@ -365,6 +387,7 @@ def render_email(
     )
     body = (
         header
+        + delivery_section(url, checks)
         + attention(url, pending)
         + (section("Engineering activity", activity_table) if measured else "")
         + triage_funnel(links, triage)

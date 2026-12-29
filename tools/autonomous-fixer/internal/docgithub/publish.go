@@ -21,10 +21,11 @@ import (
 var errProjectAlreadyDone = errors.New("project already left documentation review without this completion")
 
 type PublishOptions struct {
-	Actor      string           `json:"actor"`
-	Apply      bool             `json:"apply"`
-	SourcePath string           `json:"source_path,omitempty"`
-	Attempt    ScheduledAttempt `json:"-"`
+	PreviousUsage *agentsignature.DocumentationUsage `json:"-"`
+	Actor         string                             `json:"actor"`
+	Apply         bool                               `json:"apply"`
+	SourcePath    string                             `json:"source_path,omitempty"`
+	Attempt       ScheduledAttempt                   `json:"-"`
 }
 type Publication struct {
 	MergedHeadSHA           string `json:"merged_head_sha,omitempty"`
@@ -51,6 +52,7 @@ type Publication struct {
 	Applied                 bool   `json:"applied"`
 }
 type publisher struct {
+	previousUsage   *agentsignature.DocumentationUsage
 	reviewCandidate *Candidate
 	reviewHead      string
 	client          *Client
@@ -401,8 +403,16 @@ func (p *publisher) checkProjectStatus(current Current) error {
 	return errProjectAlreadyDone
 }
 
+func (p *publisher) usage() (agentsignature.DocumentationUsage, error) {
+	current, err := agentsignature.ReadDocumentationUsage(p.runDir)
+	if err != nil {
+		return current, fmt.Errorf("read documentation run usage: %w", err)
+	}
+	return current.WithPrevious(p.previousUsage), nil
+}
+
 func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options PublishOptions) (Publication, error) {
-	p := &publisher{client: c, plan: plan, runDir: runDir, attempt: options.Attempt}
+	p := &publisher{client: c, plan: plan, runDir: runDir, attempt: options.Attempt, previousUsage: options.PreviousUsage}
 	p.state = Publication{PlanID: plan.ID, Status: "planned"}
 	if c.Repository != plan.Repository {
 		return p.state, fmt.Errorf("publication repository mismatch")
@@ -453,6 +463,9 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 		return p.state, errStaleBase
 	}
 	current, e := p.revalidate(ctx, "")
+	if !found && p.claim.ID != 0 && current.ProjectStatus == plan.Project.ReviewOptionID && errors.Is(e, errStaleBase) {
+		return p.state, ErrRefreshBeforeWrite
+	}
 	if found && staleDocumentationPlan(e) {
 		return p.recoverStalePublication(ctx, e)
 	}
@@ -506,9 +519,9 @@ func Publish(ctx context.Context, c *Client, plan Plan, runDir string, options P
 			}
 		}
 		if plan.Resolution == nil {
-			signature, err := agentsignature.ReadDocumentationUsage(runDir)
+			signature, err := p.usage()
 			if err != nil {
-				return p.state, fmt.Errorf("read documentation run usage: %w", err)
+				return p.state, err
 			}
 			p.state.RunSignature = signature.Line()
 			p.state.SignedComment = p.state.RunSignature != ""
