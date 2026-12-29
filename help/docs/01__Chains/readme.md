@@ -89,6 +89,15 @@ Each **folder** contains the following parameters in the table:
 
 All chains configured using VS Code Extension appears under the "Chains" section, which is located by expanding "CIP" in the left bottom. Under "Chains" section, a list of created chains is available. Expand the chain to view a list of included elements.
 
+### Navigating from a Chain
+**`⛔ Not available via the VS Code extension`**
+
+When you open a chain, the header above its tabs shows:
+
+- **Breadcrumbs** - the path to the chain, starting with **Chains**. Click **Chains** to open the root of the chain list, or click a folder name to open that folder.
+- **Chain name** - the name of the open chain.
+- Back button ![Back](img/arrow-left.svg) - located beside the chain name. **Back to folder** opens the folder that contains the chain. For a chain outside any folder, the button is **Back to Chains** and opens the root of the chain list. The button leaves the chain from any tab, including an open session.
+
 ### Chain Details Side Panel
 **`⛔ Not available via the VS Code extension`**
 
