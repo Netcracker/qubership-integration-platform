@@ -42,7 +42,7 @@ Session statuses already stored before an engine upgrade remain unchanged. The e
 **Control panel**
 
 At the top of the table the following options are available:
-  - **Search sessions** - search box, provides ability to find particular session(s) by body field name, body field value, header name or header value.
+  - **Search sessions** - search box, provides ability to find a session by its exact ID, or session(s) by text in the body, headers, exchange properties, or technical context.
   > ℹ️ When searching for long or complex entity name, please consider specifying its **full name** or **first part of the name** for proper search result.
   - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter sessions by **Chain**, **Status**, **Start Time**, **Finish Time**, and **Engine**.
   - ![Settings|20](img/setting.svg)- opens pop-up with table properties that allows to adjust visibility and sequence of columns except **ID**.
@@ -52,8 +52,6 @@ At the top of the table the following options are available:
   - ![Refresh|20](img/sync.svg) - refreshes session table.
 
 > ℹ️ Imported sessions will be highlighted in the table. For such sessions, references to the chain and chain elements won't be available.
-
-Additionally, at the top of the table there is search box providing ability to find particular session(s) by body field name, body field value, header name or header value.
 
 ### Session View
 Click **Session ID value** in the respective row of sessions table to see the list of logged chain's elements, that are related to the same session. To expand or collapse compound element simply click the element itself or use ![20](img/right.svg) button to expand/collapse all elements at once. Next columns and elements are available for the table:
@@ -88,19 +86,21 @@ There is also "**Only modified**" switch, available for "**Headers**", "**Exchan
 To retry any session, find it in the table and click retry ![Redo|20](img/redo.svg) button. Retry can only be performed if at least one [Checkpoint](../../01__Chains/1__Graph/1__Elements_Library/3__Composite_Triggers/1__Checkpoint/readme.md) element was configured in the chain at the time of session failure.
 
 ### Export Session(s)
-To export session(s) to a **JSON** file, please mark all required sessions via checkbox and click **Export** button ![Download](img/cloud-download.svg). To limit the amount of exported data, **Export** button is disabled when all sessions are marked via global checkbox on top of the table. Export is also possible from sessions details window, where all session's steps are presented.
+To export session(s) to a **JSON** file, please mark all required sessions via checkbox and click **Export** button ![Download](img/cloud-download.svg). Export is also possible from sessions details window, where all session's steps are presented.
 
 ### Import Session(s)
 To import session(s), please click ![Upload|20](img/cloud-upload.svg). Imported sessions will be available for view in read-only mode without ability to navigate to the exact elements.
 
 ### Delete Session(s)
-To delete session(s), please, mark all required sessions from the table and click ![Delete|20](img/delete.svg).
+To delete sessions, select their checkboxes, click **Delete** ![Delete|20](img/delete.svg), and confirm. CIP deletes only the selected sessions, then reloads the table and clears the selection. The checkbox in the table header selects only the sessions loaded so far, not those that load as you scroll further.
+
+> ⚠️ Changing the search or filters doesn't clear the selection, so **Delete** and **Export** can include sessions that the table no longer shows. To clear the selection, click **Refresh** ![Refresh|20](img/sync.svg).
 
 ## Data Storage
 
 ---
 
-Please refer to [logging page] for more details regarding data storage.
+For how session logs are stored, see [Platform Logging](../../06__Observability/1__Platform_Logging/readme.md#data-storage).
 
 ## Configuration
 
@@ -108,7 +108,7 @@ Please refer to [logging page] for more details regarding data storage.
 
 Session logs are being captured as per [logging settings](../../01__Chains/5__Logging/readme.md).
 
-**Kafka streaming of session**s is switched on in the Engine and Micro-Engine with the parameters below. The Engine reads these parameters at startup. The Micro-Engine reads `OPENSEARCH_KAFKA_ENABLED` when the application is built. The broker and topic settings apply to standalone session writers; a standalone Micro-Engine also requires the channel configuration shown below.
+**Kafka streaming of sessions** is switched on in the Engine and Micro-Engine with the parameters below. The Engine reads these parameters at startup. The Micro-Engine reads `OPENSEARCH_KAFKA_ENABLED` when the application is built. The broker and topic settings apply to standalone session writers; a standalone Micro-Engine also requires the channel configuration shown below.
 
 | Environment Parameter                 | Mandatory | Default Value | Description                                                                                                                                                                                                                                                                           |
 |:--------------------------------------|:----------|:--------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -144,7 +144,7 @@ The built-in broker and topic bindings exist only in `application-development.ym
 
 To stream sessions through Kafka and remove the warning from the **Sessions** page:
 
-1. Set `OPENSEARCH_KAFKA_ENABLED` to `true`:
+1. Set `OPENSEARCH_KAFKA_ENABLED` to `true`.
 2. Set `opensearchKafkaEnabled` to `true` in the UI configuration, in one of these places:
    - the `config.json` file served with the UI;
    - the `window.CIP_UI_CONFIG` object;
