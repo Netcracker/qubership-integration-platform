@@ -17,6 +17,11 @@ There is a list of modules where you can use Groovy:
    3. Error handling.
 2. [Service Call](../../../7__Senders/6__Service_Call/readme.md) - embedded Scripting module, so the same functionality as for Script.
 
+### Groovy modules
+
+Both Classic Engine and Micro-Engine provide the same Groovy modules to scripts: `groovy-datetime`,
+`groovy-json`, `groovy-jsr223`, `groovy-nio`, `groovy-sql`, and `groovy-xml`.
+
 ### Groovy 5 compatibility
 
 The Classic Engine and Micro-Engine run scripts with Groovy 5.0.8.
