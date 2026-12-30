@@ -98,7 +98,7 @@ Each row of the table on the **Secured** tab is one secret. The default secret h
 - **Key** - the name of the variable. It can't be changed.
 - **Value** - always shown as `*****`. You can replace the value, but the table never shows it.
 
-> ⚠️ The **default secret** is deprecated and disabled by default (`DEFAULT_SECRET_ENABLED=false`). While it is disabled, the table hides it and chains cannot resolve its variables. Move them to named secrets, as the warning above the table asks.
+> ⚠️ The **default secret** is deprecated, and the table hides it unless `DEFAULT_SECRET_ENABLED=true`. See [Default Secret](#default-secret).
 
 **Toolbar**
 
@@ -149,7 +149,7 @@ The notification **"Variable added"** appears, and the variable is shown at the 
 
 The notification **"Variable added"** appears, and the variable is shown at the top of the secret's table, unless you sorted the table by a column. Reloading the table can change its position.
 
-The default secret has no **Add variable** button, because you cannot add variables to it.
+The default secret has no **Add variable** button, even when `DEFAULT_SECRET_ENABLED=true`. To add variables to it, use the [Default Secret API](#default-secret-api).
 
 > ⚠️ Adding a variable with an existing name replaces its value.
 
@@ -217,6 +217,32 @@ ENV_TYPE: "PROD"
 >
 > - Wrap every numeric key in quotation marks.
 > - Keys and values keep their letter case on import.
+
+## Default Secret
+
+---
+The default secret, `cip-secured-variables-v2`, holds the secured variables that chains refer to without a secret name. It is deprecated, so move its variables to named secrets, as the warning above the **Secured** table asks.
+
+The `DEFAULT_SECRET_ENABLED` environment variable of the catalog and engine services controls access to the default secret:
+
+| `DEFAULT_SECRET_ENABLED` | **Secured** tab | Chains | Secured variable API requests for the default secret |
+|---|---|---|---|
+| `false` (default) | Hides the secret. | Cannot resolve its variables. | Return HTTP `410` with `Default secret functionality is disabled`. |
+| `true` | Shows the secret. You can edit and delete its variables, but not add them. | Can resolve its variables. | Are allowed, including requests that add variables. |
+
+### Default Secret API
+
+When `DEFAULT_SECRET_ENABLED=true`, you can manage the default secret through the Catalog API, for example during package deployment. The base path is `/api/v1/cip/variables-management/secured-variables`.
+
+| Request | Body | Result |
+|---|---|---|
+| `GET` | None | Returns the variable names, never their values. |
+| `POST` | JSON object of variable names and values | Adds new variables and replaces the values of existing ones. |
+| `POST /import` | Multipart form with a YAML file of names and values in the `file` field | Adds and replaces variables, as `POST` does. |
+| `PATCH /{securedVariableName}` | New value as plain text | Replaces the value of an existing variable. Returns HTTP `404` if the variable doesn't exist. |
+| `DELETE ?variablesNames=<name>` | None | Deletes the variable. Repeat the parameter to delete several variables. |
+
+> ⚠️ A common variable and a variable in the default secret cannot share a name. If a name belongs to a common variable, `POST` and `POST /import` return HTTP `409` and change nothing.
 
 ## Data Storage
 
