@@ -170,8 +170,10 @@ The command checks the named issue directly, including parents and duplicates. I
 
 Keep Codex subscription authentication on your local machine. Hosted work uses the separately billed OpenRouter key. The work job uses a read-only workflow token for checkout and artifact download. The work job receives no publication credentials. The queue, publisher, reconciler, and stop notification use the configured GitHub credentials for their own operations.
 
-The hosted runner installs the locked version of `marked` for the help index and a pinned version of
-`markdownlint-cli` outside the candidate checkout. The author runs
+The hosted runner installs `marked` and `@ant-design/icons-svg` from the repository lockfile and pins
+`markdownlint-cli` outside the candidate checkout. To verify an Ant Design icon, follow its mapping in
+`ui/src/icons/IconDefinitions.tsx` and compare the SVG with the copy in
+`../node_modules/@ant-design/icons-svg/inline-svg/` relative to the candidate root. The author runs
 `markdownlint --config .github/linters/.markdownlint.json` with the paths of the edited Markdown files.
 
 When a PR exceeds the diff budget, the author sees matching commit subjects such as

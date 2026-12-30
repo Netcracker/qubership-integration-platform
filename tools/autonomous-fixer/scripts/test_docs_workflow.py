@@ -73,6 +73,29 @@ class DocumentationWorkflowTest(unittest.TestCase):
         )
         return dict(line.split("=", 1) for line in self.output.read_text().splitlines())
 
+    def test_help_tools_use_locked_dependencies(self):
+        lock = Path(__file__).resolve().parents[3] / "package-lock.json"
+        (self.root / lock.name).write_bytes(lock.read_bytes())
+        npm = self.root / "npm"
+        npm.write_text(
+            "#!/bin/bash\n"
+            'mkdir -p "$RUNNER_TEMP/docs-lint/node_modules/.bin"\n'
+            'ln -sf /bin/true "$RUNNER_TEMP/docs-lint/node_modules/.bin/markdownlint"\n'
+        )
+        npm.chmod(0o700)
+        self.step("Prepare the help index and Markdown linter")
+        original = json.loads(lock.read_text())["packages"]
+        packages = json.loads((self.root / "docs-index" / lock.name).read_text())[
+            "packages"
+        ]
+        for name in ("marked", "@ant-design/icons-svg"):
+            with self.subTest(name=name):
+                key = "node_modules/" + name
+                self.assertEqual(packages[key], original[key])
+                self.assertEqual(
+                    packages[""]["dependencies"][name], original[key]["version"]
+                )
+
     def prepare(self, state, basis, previous=None, **options):
         self.plan.write_text(json.dumps({"issue_state": state, "base_sha": "a" * 40}))
         return self.step(
