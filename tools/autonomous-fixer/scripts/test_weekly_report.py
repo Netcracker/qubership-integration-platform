@@ -571,6 +571,52 @@ class WeeklyReportTest(unittest.TestCase):
         self.assertNotIn("$0.00", email)
         self.assertNotIn("0 of 0", email)
 
+    def test_operations_include_weekly_report_failures_but_skip_previews(self):
+        api = GitHub("example/repository")
+        failed = {
+            "id": 91,
+            "run_number": 10,
+            "run_attempt": 1,
+            "display_title": "QIP agent weekly report",
+            "html_url": f"{api.url}/actions/runs/91",
+            "conclusion": "failure",
+        }
+        preview = dict(
+            failed,
+            id=92,
+            display_title="QIP autonomous fixer report preview",
+            html_url=f"{api.url}/actions/runs/92",
+        )
+        job = {
+            "name": "weekly-report / report",
+            "run_attempt": 1,
+            "conclusion": "failure",
+            "runner_id": 1,
+            "started_at": "2026-12-07T04:23:00Z",
+            "completed_at": "2026-12-07T04:24:00Z",
+        }
+
+        def pages(endpoint, key, **_):
+            if key == "jobs":
+                return [({}, [job])]
+            items = (
+                [failed, preview]
+                if endpoint == "actions/workflows/agent-weekly-report.yaml/runs"
+                else []
+            )
+            return [({"total_count": len(items)}, items)]
+
+        start, end = previous_week(date(2026, 12, 14))
+        with (
+            patch.object(api, "pages", pages),
+            patch.object(api, "pull_requests", return_value=[]),
+        ):
+            report, email = render(api, start, end, collect(api, start, end))
+        self.assertIn("agent-weekly-report.yaml) | 1 | 0 | 0 | 1 | 0 | 1.0 |", report)
+        for output in (report, email):
+            self.assertIn(failed["html_url"], output)
+            self.assertNotIn(preview["html_url"], output)
+
     def test_active_runs_include_manual_docs_and_link_every_failure(self):
         api = Mock(spec=GitHub)
         api.url = "https://github.com/example/repository"

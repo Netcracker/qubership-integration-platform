@@ -35,8 +35,18 @@ jobs:
       workers: ${{ inputs.workers }}
       timeout-minutes: 180
       global-timeout: 140
-    # The recipients go as a secret, so the runner masks them in every step header.
-    # A scheduled run mails vars.EMAIL_TO, a dispatched one only the addresses it names.
+      prepare-email: ${{ github.event_name == 'schedule' && vars.EMAIL_TO != '' || inputs.email-to != '' }}
+
+  email:
+    needs: e2e
+    if: ${{ always() && needs.e2e.outputs.email-artifact-id != '' }}
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/_e2e-email.yaml
+    with:
+      artifact-id: ${{ needs.e2e.outputs.email-artifact-id }}
+    # Pass addresses as a secret so the runner masks the step header.
     secrets:
       EMAIL_PASSWORD: ${{ secrets.EMAIL_PASSWORD }}
       EMAIL_TO: ${{ github.event_name == 'schedule' && vars.EMAIL_TO || inputs.email-to }}

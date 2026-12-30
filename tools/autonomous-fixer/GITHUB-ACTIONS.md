@@ -204,12 +204,12 @@ go -C tools/autonomous-fixer run ./cmd/agent-signature /absolute/path/to/result
 
 ## Weekly report
 
-The Monday **QIP agent CI observation** run at 04:23 UTC summarizes the previous Monday through Sunday in UTC.
+The Monday **QIP agent weekly report** run at 04:23 UTC summarizes the previous Monday through Sunday in UTC.
 It writes the report to the Actions summary and emails the recipients in `EMAIL_TO` on the first attempt.
 The email step uses the same SMTP settings as the scheduled end-to-end run. An empty recipient list skips delivery.
 
-To preview the report, run **QIP agent CI observation** with `weekly_report_preview` selected and leave the pull request field blank.
-A preview skips PR observation and email delivery. A rerun also skips delivery.
+To preview the report, run **QIP agent weekly report** manually and open the run summary.
+Manual runs and reruns skip email delivery.
 
 The report counts engineering issues separately from attempts and lists PRs opened or merged during the week.
 The triage table separates automatic runs on issue creation from manual runs. Each repeat counts separately.
