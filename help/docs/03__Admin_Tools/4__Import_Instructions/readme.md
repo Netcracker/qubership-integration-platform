@@ -100,22 +100,24 @@ commonVariables:
 
 If the file contains delete instructions, the system opens a confirmation dialog before uploading, because delete instructions are executed immediately and are not stored. If the file does not contain delete instructions, the upload starts without confirmation.
 
+> ⚠️ Delete instructions run before the ignore and override instructions are saved. If saving fails, for example on an override conflict, deletions already applied outside the database, such as common variables in Consul, are not rolled back.
+
 After the upload starts, the system performs the following steps:
 
-- Validates that the file meets the following criteria:
-  - The file has a `.yaml` or `.yml` extension.
-  - Instruction IDs and **Overridden By** values are not empty and do not start or end with a space.
-  - No chain overrides itself.
-  - No chain already overrides another chain or is overridden by another chain.
-- Removes all entities specified in the delete instructions of the file in the following order:
-  - Chains.
-  - Specifications.
-  - Specification Groups.
-  - Services.
-  - Variables.
-- Saves the ignore and override instructions from the file:
-  - If an instruction with the same ID already exists, the system replaces its values with the data from the file.
-  - Otherwise, the system creates the instruction under the appropriate section.
+1. Validates that the file meets the following criteria:
+   - The file has a `.yaml` or `.yml` extension.
+   - Instruction IDs and **Overridden By** values are not empty and do not start or end with a space.
+   - No chain overrides itself.
+2. Removes all entities specified in the delete instructions of the file in the following order:
+   - Chains.
+   - Specifications.
+   - Specification Groups.
+   - Services.
+   - Variables.
+3. Saves the ignore and override instructions from the file:
+   - If an instruction with the same ID already exists, the system replaces its values with the data from the file.
+   - Otherwise, the system creates the instruction under the appropriate section.
+   - When the instructions are saved, the database rejects the upload if a chain already overrides another chain or is overridden by another chain.
 
 After the upload finishes, the dialog shows a table with the results of the uploaded **delete instructions**, grouped by section. The table includes the following columns:
 
