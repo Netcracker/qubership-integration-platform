@@ -8,6 +8,10 @@ name: E2E on kind
 
 on:
   workflow_call:
+    outputs:
+      email-artifact-id:
+        description: The report to reuse when only delivery runs again
+        value: ${{ jobs.e2e.outputs.email-artifact-id }}
     inputs:
       name:
         description: The job name; under pull-request, also the suffix of every artifact name
@@ -58,6 +62,8 @@ permissions: {}
 jobs:
   e2e:
     name: ${{ inputs.name }}
+    outputs:
+      email-artifact-id: ${{ steps.email-upload.outputs.artifact-id }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
@@ -409,6 +415,7 @@ jobs:
           node e2e/support/run-email.mjs e2e/test-results > e2e/test-results/subject
 
       - name: Upload the run email
+        id: email-upload
         if: ${{ always() && steps.email.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

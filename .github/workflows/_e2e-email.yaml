@@ -2,6 +2,10 @@ name: E2E report delivery
 
 on:
   workflow_call:
+    inputs:
+      artifact-id:
+        required: true
+        type: string
     secrets:
       EMAIL_TO:
         required: true
@@ -9,6 +13,7 @@ on:
         required: true
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -33,7 +38,9 @@ jobs:
       - name: Download the run email
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: e2e-email-${{ github.run_attempt }}
+          artifact-ids: ${{ inputs.artifact-id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
           path: ${{ runner.temp }}/email
 
       - name: Read the subject

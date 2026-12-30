@@ -450,7 +450,9 @@ Every scheduled run, passed or failed, mails a report to the addresses in the re
 as an artifact that expires after one day. Only the separate delivery job receives the SMTP
 password and the recipient list. It runs `support/email-recipients.mjs` to mask the addresses in
 the log and check each one for a single `@`, no spaces, and a dot in the domain. An invalid
-address fails delivery.
+address fails delivery. If delivery fails, rerun the delivery job before the artifact expires
+to resend the same report without running the suite again.
+
 The subject opens with the verdict, such as
 `E2E nightly failed: 1 new, 1 still failing in api (main @ 7a393a8)`, and the inbox preview line
 holds the verdict sentence. The message is 600 px wide and names every status in

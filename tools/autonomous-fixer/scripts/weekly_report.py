@@ -25,6 +25,7 @@ WORKFLOWS = {
     "agent-control.yaml": "Controller",
     "agent-publish.yaml": "Engineering publication",
     "agent-ci.yaml": "CI observation",
+    "agent-weekly-report.yaml": "Weekly report",
     "agent-review-submitted.yaml": "Review events",
     "agent-docs-schedule.yaml": "Documentation queue",
     "agent-docs.yaml": "Manual documentation",
@@ -134,7 +135,6 @@ class GitHub:
             )
             for job in items
             if job["conclusion"] != "skipped"
-            and not job["name"].startswith("weekly-report / ")
         ]
 
     def legacy_issue(self, run):

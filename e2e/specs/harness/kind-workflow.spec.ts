@@ -55,6 +55,7 @@ interface Step {
   with?: Record<string, unknown>;
 }
 interface Job {
+  outputs?: Record<string, string>;
   uses?: string;
   with?: Record<string, unknown>;
   secrets?: Record<string, string> | string;
@@ -65,7 +66,11 @@ interface Job {
 interface Workflow {
   on: {
     workflow_dispatch?: { inputs: Record<string, { type?: string; default?: unknown }> };
-    workflow_call?: { inputs: Record<string, { required?: boolean; type?: string; default?: unknown }>; secrets?: Record<string, unknown> };
+    workflow_call?: {
+      inputs: Record<string, { required?: boolean; type?: string; default?: unknown }>;
+      secrets?: Record<string, unknown>;
+      outputs?: Record<string, { value: string }>;
+    };
   };
   jobs: Record<string, Job>;
 }
@@ -136,7 +141,7 @@ test.describe("kind workflow", () => {
     expect(nightly.jobs.email).toMatchObject({
       needs: "e2e",
       uses: `./.github/workflows/${DELIVERY}`,
-      if: "${{ always() && (github.event_name == 'schedule' && vars.EMAIL_TO != '' || inputs.email-to != '') }}",
+      if: "${{ always() && needs.e2e.outputs.email-artifact-id != '' }}",
       secrets: {
         EMAIL_PASSWORD: "${{ secrets.EMAIL_PASSWORD }}",
         EMAIL_TO: "${{ github.event_name == 'schedule' && vars.EMAIL_TO || inputs.email-to }}",
@@ -150,9 +155,20 @@ test.describe("kind workflow", () => {
     expect(step("Write the run email").if).toContain("always() && inputs.prepare-email");
     const upload = step("Upload the run email");
     expect(upload.if).toBe("${{ always() && steps.email.outcome == 'success' }}");
+  });
+
+  test("a delivery retry reuses the suite artifact", () => {
+    expect(step("Upload the run email").id).toBe("email-upload");
+    expect(kindJob().outputs?.["email-artifact-id"]).toBe("${{ steps.email-upload.outputs.artifact-id }}");
+    expect(kind().on.workflow_call?.outputs?.["email-artifact-id"].value).toBe("${{ jobs.e2e.outputs.email-artifact-id }}");
+    expect(read(NIGHTLY).jobs.email.with?.["artifact-id"]).toBe("${{ needs.e2e.outputs.email-artifact-id }}");
     const download = read(DELIVERY).jobs.send.steps?.find((each) => each.uses?.startsWith("actions/download-artifact@"));
-    expect(download?.with?.name).toBe(String(upload.with?.name).replace(SUFFIX, ""));
-    expect(download?.with).not.toHaveProperty("run-id");
+    expect(download?.with).toMatchObject({
+      "artifact-ids": "${{ inputs.artifact-id }}",
+      "run-id": "${{ github.run_id }}",
+      "github-token": "${{ github.token }}",
+    });
+    expect(download?.with).not.toHaveProperty("name");
   });
 
   test("only a run with recipients is mailed, and only to them", () => {
