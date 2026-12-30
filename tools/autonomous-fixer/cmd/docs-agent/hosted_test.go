@@ -541,6 +541,11 @@ prompt = Path(sys.argv[sys.argv.index('--file') + 1]).read_text()
 invocation = json.loads(prompt.split('Controller input:\n', 1)[1].split('\n\nSource base commit:', 1)[0])
 stage = invocation['stage']
 assert stage == 'docs-author'
+task = Path(os.environ['DOCS_TASK'])
+assert str(task / 'packet.json') in prompt and str(task / 'jev-report.json') in prompt
+assert '$DOCS_TASK/plan.json' in prompt
+assert all((task / name).is_file() for name in ('packet.json', 'plan.json', 'jev-report.json'))
+assert '$DOCS_ROUTING' in prompt and json.loads(Path(os.environ['DOCS_ROUTING']).read_text())['route'] in ('docs-assess', 'docs-write')
 scratch = Path(os.environ['DOCS_SCRATCH'])
 assert scratch.is_dir() and not scratch.is_relative_to(Path(os.environ['DOCS_EVIDENCE']))
 assert Path(os.environ['DOCS_FETCH']) == Path.cwd() / 'ui/scripts/fetch-documentation.mjs'
@@ -591,7 +596,11 @@ if invocation['request']['task'].startswith('Update'):
     response['checks'] = [{'id': check['id'], 'outcome': 'pass', 'evidence': refs} for check in invocation['request']['required_checks']]
     if 'Omit a required check' in invocation['request']['task']:
         response['checks'].pop()
-    response['checks'].append({'id': 'markdownlint', 'outcome': 'pass', 'evidence': refs})
+    output = evidence / 'markdownlint.out'
+    output.write_bytes(b'')
+    report = evidence / 'markdownlint-result.txt'
+    report.write_text('command=markdownlint help/docs/readme.md\nexit_code=0\n')
+    response['checks'].append({'id': 'markdownlint', 'outcome': 'pass', 'evidence': [str(report), str(output)]})
 else:
     doc.update(decision='no_change', reason='already_covered', issue_comment='The existing instruction still matches the implementation.')
     doc['claims'][0].update(attribution='unchanged', needs_change=False, action='Keep the existing instruction.')

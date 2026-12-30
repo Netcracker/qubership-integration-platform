@@ -56,7 +56,7 @@ Each **chain** contains the following parameters in the table:
   - 🔵 **_Progressing_** - chain deployment is in progress on one or multiple engines. If status stays for long period of time, it may indicate that system awaits crucial data, specified within a chain (e.g. classifiers in MaaS).
   - 🔴 **_Failed_** - chain deployment failed on one or multiple engines.
   - 🟢 **_Deployed_** - chain is successfully deployed on all requested engines.
-- **Labels** - list of colored chain labels, unique within particular chain. It might contain **custom** labels, entered on the chain by user on the <ins>Web UI</ins> or **technical** labels, populated as part of the deployment via Samples Repository. **Technical** labels cannot be updated manually.
+- **Labels** - list of chain labels shown as tags, unique within particular chain. It might contain **custom** labels, entered on the chain by user on the <ins>Web UI</ins> or **technical** labels, populated as part of the deployment via Samples Repository. **Technical** labels cannot be updated manually.
 - **Modified At** - date of last chain modification.
 - **Modified By** - name of the user who modified the chain last.
 - **Actions menu** - list of operations accessed via the menu icon ![more](img/more.svg):
@@ -89,27 +89,41 @@ Each **folder** contains the following parameters in the table:
 
 All chains configured using VS Code Extension appears under the "Chains" section, which is located by expanding "CIP" in the left bottom. Under "Chains" section, a list of created chains is available. Expand the chain to view a list of included elements.
 
+### Navigating from a Chain
+**`⛔ Not available via the VS Code extension`**
+
+When you open a chain, the header above its tabs shows:
+
+- **Breadcrumbs** - the path to the chain, starting with **Chains**. Click **Chains** to open the root of the chain list, or click a folder name to open that folder.
+- **Chain name** - the name of the open chain.
+- Back button ![Back](img/arrow-left.svg) - located beside the chain name. **Back to folder** opens the folder that contains the chain. For a chain outside any folder, the button is **Back to Chains** and opens the root of the chain list. The button leaves the chain from any tab, including an open session.
+
 ### Chain Details Side Panel
 **`⛔ Not available via the VS Code extension`**
 
-More chain details are available in the **right side panel**. To open it, click anywhere in the chain row (except the chain name, which leads to the [graph](1__Graph/readme.md)). The following information about the chain is available (in read-only mode):
+The **Chain Details** side panel on the right shows more information about a chain in read-only mode. To open it, click anywhere in the chain row except the checkbox, the actions menu, and the chain name, which opens the [graph](1__Graph/readme.md).
 
-- **ID** - chain identifier.
-- **Name** - chain name (same as in the table).
-- **Description** - detailed description of the chain, if entered during creation.
-- **Labels** - list of chain labels (same as in the table).
-- **Overridden By** - clickable reference to the chain that overrides the current one.
-- **Overrides** - clickable reference to the chain that is overridden by the current one.
-- **Status** - same as in the table.
-- **Deployments** - embedded table with details about chain deployments (domains and active engines).
-- **Logging settings source** - shows the source of the logging settings: Default (Consul), Custom or Default (Fallback).
-- **Sessions logging level** - level of logs for chain sessions: Off, Error, Info or Debug.
-- **Log logging level** - shows current log level: Error, Warning or Info.
-- **Log payload** - shows if payload is being logged.
-- **DPT events enabled** - shows is DPT events are being sent.
-- **Masking enabled** - shows if masking of any field is enabled on chain.
-- **Created** - date, time and creator (username) of the chain.
-- **Modified** - date, time and user of the last chain modification.
+The panel groups the information as follows:
+
+- **General info**
+  - **ID** - chain identifier, with a copy button.
+  - **Name** - chain name (same as in the table).
+  - **Description** - detailed description of the chain, if entered during creation.
+  - **Labels** - list of chain labels (same as in the table).
+- **Status & deployment**
+  - **Status** - same as in the table.
+  - **Deployments** - the **Domain** and **Active Engines** of each chain deployment, or **Not deployed**.
+- **Logging settings** - the settings that apply to the chain, described in [Logging](5__Logging/readme.md).
+  - **Settings Source** - Default (Consul), Custom, or Default (Fallback).
+  - **Sessions Level** - level of logs for chain sessions: Off, Error, Info, or Debug.
+  - **Session Log Details** - session entries written to JSON service logs: Off, Senders, or Full.
+  - **Log Level** - application log level: Error, Warning, or Info.
+  - **Log Payload** - message parts included in application logs: Headers, Properties, and Body.
+  - **DPT Events** - whether the chain produces DPT events.
+  - **Masking** - whether logging masking is enabled for the chain.
+- **Audit**
+  - **Created** - date, time, and username of the chain creator.
+  - **Modified** - date, time, and username of the last chain modification.
 
 ### Create New Chain or Folder
 <ins>Web UI</ins>
@@ -226,7 +240,7 @@ There is a table with the following columns:
 * ID - ID of the instruction;
 * Action - describes the exact instruction given to the specific entity;
 * Overridden By - contains ID of the chain that overrides the current one;
-* Labels - list of colored technical labels;
+* Labels - list of technical labels shown as tags;
 * Status - this field is available only after finishing import process and shows the status of imported entities. Available status:
   * **Ignored** - entity is ignored during the import.
   - **Overridden** - chain is successfully overridden by another one.

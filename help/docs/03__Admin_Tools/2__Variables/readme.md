@@ -5,133 +5,203 @@
 ## Description
 
 ---
-Variables are data items, which can be used in different places of Cloud Integration Platform like chain elements, services, configuration management settings, etc. Variable can contain any useful information for integration flows like namespace, RabbitMQ server address, etc.
+Variables are named values that chain elements, services, and configuration settings in Cloud Integration Platform can refer to, such as a namespace or a RabbitMQ server address. There are two variable types:
 
-There are two variable types:
-- **Common** - commonly used type of variables. Their values are stored in the Consul and visible for user.
-- **Secured** - variables, specifically derived to handle protected data (e.g. credentials). Such variables are stored in K8S secrets, and their values are hidden on respective tab.
+- **Common** - general-purpose variables. Their values are stored in Consul and are visible to users.
+- **Secured** - variables for protected data, such as credentials. They are stored in Kubernetes secrets, and the UI never shows their values.
 
-> ℹ️ When it is required to refer to the secured variables, which are stored in **non-default secret**, it is required to specify their secret before their names with a "**:**" delimiter.
+From the **Variables** tabs you can:
+
+- add, edit, and delete common and secured variables;
+- create secrets for secured variables;
+- export and import common variables;
+- download a secret as a file.
+
+> ℹ️ To refer to a secured variable stored in a **non-default secret**, put the secret name before the variable name, separated by a colon (**:**).
 
 ### Design Time Variables
-Variables, that are specified on Admin Tools and referred within a chain via **"\#{"** combination, are considered to be **design time variables**.
-Hence, when variable's value is updated on Admin Tools ("Variables" section) it won't be automatically picked up during chain execution. To make active chain utilize new design time variable's value, it is required to redeploy the chain or restart engine's pod.
 
-When a design-time variable changes the destination of an external call on a micro domain with catalog-managed Istio routes, redeploy the chain. The catalog writes the destination to the Kubernetes egress route during deployment. Restarting the engine pod alone leaves that route in place.
-
-Please refer to the syntax sample below for design time variables:
+A variable that a chain refers to with the `#{...}` syntax is a **design time variable**:
 
 ```text
 #{variable_name}
 #{secret_name:variable_name} //only for secured variables, stored in non-default secrets.
 ```
 
-> ℹ️ **Note:** Recursive variables are not supported. If a variable's value contains a `#{...}` reference, the engine keeps that text as a literal string and does not resolve it.
+A running chain doesn't pick up a new value of a design time variable on its own. To apply the new value, redeploy the chain or restart the engine pod.
+
+When a design-time variable changes the destination of an external call on a micro domain with catalog-managed Istio routes, redeploy the chain. The catalog writes the destination to the Kubernetes egress route during deployment. Restarting the engine pod alone leaves that route in place.
+
+> ℹ️ Recursive variables are not supported. If a variable's value contains a `#{...}` reference, the engine keeps that text as a literal string and does not resolve it.
 
 ### Runtime Variables
-It is possible to configure **runtime variables**, so the chain will always pick up the actual variable value during processing. Redeploying the chain is not required when the variable is configured using the syntax described below:
 
-- For **CIP fields** (where Apache Simple language is being utilized):
+A chain reads the current value of a **runtime variable** during processing, so you don't need to redeploy it after the value changes. Use the following syntax:
+
+- In **CIP fields** that use the Apache Simple language:
 
   ```text
   ${exchangeProperty.variables["variable_name"]}
   ${exchangeProperty.variables["secret_name:variable_name"]} //only for secured variables, stored in non-default secrets.
   ```
 
-- For **Scripts** (that use Groovy language):
+- In **scripts** written in Groovy:
 
-```groovy
+  ```groovy
   exchange.getProperty("variables").get("variable_name")
   exchange.getProperty("variables").get("secret_name:variable_name") //only for secured variables, stored in non-default secrets.
- ```
+  ```
+
 ### Default Variables
-There are currently two default variables, that are being specified as part of the installation:
-- namespace
-- tenant_id
 
-Both variables will be available on Common variables tab in the application.
+The installation creates two default common variables:
 
-> ℹ️ Please note, that both variables will be restored with refreshed values during pod startup. Before operating with mentioned variables, it is strongly recommended to consult with technical team.
+- `namespace`
+- `tenant_id`
 
-### Variables Autocompletion
-If variable is configured in Admin Tools, there is no need to remember its exact name when specifying it for a particular field.
-Simply enter combination of **"#{"** (without quotes) to get a dropdown list with a suggestion and select desired design time variable.
-When specific fields do not "recognize" such combination, it means that fields do not support operating with them
-(the only exception is URI field for [HTTP Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md)
-and [HTTP Sender](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/4__HTTP_Sender/readme.md), please read respective articles for more details).
-
-> ℹ️ For **common variables used in design time mode** there is no need to remember its value or check it on dedicated UI page. **Just hover the mouse on variable name and the value will appear on the screen**.
+> ℹ️ Both variables are restored with refreshed values during pod startup. Consult the technical team before you rely on or change them.
 
 ## Process Initialization
 
 ---
-
-Default set of variables is being delivered as part of OOB. Additional variables (or updates for existing ones) could be added via "**Variables**" tab under "**Admin tools**" section.
+Open **Admin Tools**, expand **Variables** in the left menu, and select **Common** or **Secured**. A default set of variables is delivered out of the box. You add and update variables on these two tabs.
 
 ## User Interface
 
 ---
+
 ### View Common Variables
-After navigation to "Variables" tab, the table with common variables will be initially shown, where next information and control elements are presented:
 
-- **Key** - non-editable name of the variable.
-- **Value** - editable variable's value. When column is clicked, the same options are available.
+Each row of the table on the **Common** tab is one variable. The table has the following columns:
 
-**Control panel**
+- **Key** - the name of the variable. It can't be changed.
+- **Value** - the value of the variable. The table shows its first line and marks a longer value with "...". Click the value to edit it.
 
-At the top of the table the following options are available:
-  - **Search variables** - search box, provides ability to find respective data in the table.
-  - ![refresh](img/sync.svg) - reloads the table.
-  - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter common variables by **Key** and **Value**.
-  - ![delete](img/delete.svg) - deletes the variable(s), selected via checkbox.
-  - ![cloud-download](img/cloud-download.svg) - exports variables, selected via checkbox. If no specific variables were selected before clicking, then system will export all of them at once.
-  - ![cloud-upload](img/cloud-upload.svg) - opens pop-up, that allows to import variables.
-  - ![plus](img/plus.svg) - allows to add a new variable to the table.
+**Toolbar**
+
+The toolbar above the table has the following controls:
+
+- **Search variables** - finds variables by key or value.
+- ![Refresh](img/sync.svg) **Refresh** - reloads the table.
+- ![Filter](img/filter.svg) - opens the **Filter** dialog. You can filter by **Key** and **Value**.
+- ![Export](img/cloud-download.svg) **Export selected variables** - downloads the selected variables. See [Export Common Variables](#export-common-variables).
+- ![Import](img/cloud-upload.svg) **Import variables** - adds variables from a file. See [Import Common Variables](#import-common-variables).
+- ![Delete](img/delete.svg) **Delete selected variables** - deletes the selected variables. See [Delete Variables](#delete-variables).
+- **Add Variable** - adds a variable. See [Add Common Variable](#add-common-variable).
+
+Each row also has a ![Delete](img/delete.svg) button, which appears when you hover over the row.
 
 ### View Secured Variables
-Click "**Secured**" sub-tab in the menu on the right to open secured variables table, where next information and control elements are presented:
 
-* **Secret** - name of the secret. Under each secret secured variables can be created.
-  - **Key** - non-editable name of the variable or secret. Default secret will also be marked with (Default) identifier.
-  - **Value** - editable variable's value, masked with dots.
-- **Control panel** - panel, placed on the right top of the table. Provides next capabilities:
-  - **Search secrets** - search box, provides ability to find respective data in the table.
-  - ![refresh](img/sync.svg) - reloads the table.
-  - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter secured variables by **Key**.
-  - ![delete](img/delete.svg) - deletes the variable(s), selected via checkbox.
-  - ![plus](img/plus.svg) - allows to create a new secret.
+Each row of the table on the **Secured** tab is one secret. The default secret has a **default** tag. Expand a secret to see its variables, which have the following columns:
 
-Under each secret the following actions can be applied:
-* ![cloud-download](img/cloud-download.svg) - export secret as Helm Chart.
-* ![plus](img/plus.svg) - add variable.
+- **Key** - the name of the variable. It can't be changed.
+- **Value** - always shown as `*****`. You can replace the value, but the table never shows it.
 
-> ⚠️ This icon is disabled for the **default secret**, since adding new variables to it is no longer allowed.
+> ⚠️ The **default secret** is deprecated and disabled by default (`DEFAULT_SECRET_ENABLED=false`). While it is disabled, the table hides it and chains cannot resolve its variables. Move them to named secrets, as the warning above the table asks.
+
+**Toolbar**
+
+The toolbar above the table has the following controls:
+
+- **Search secrets** - finds secrets by name.
+- ![Refresh](img/sync.svg) **Refresh** - reloads the table.
+- ![Filter](img/filter.svg) - opens the **Filter** dialog. You can filter by **Key**, which matches secret names and variable names.
+- ![Delete](img/delete.svg) **Delete selected variables** - deletes the selected variables. See [Delete Variables](#delete-variables).
+- **Add Secret** - creates a secret. See [Create Secret](#create-secret).
+
+**Row actions**
+
+- ![Export](img/cloud-download.svg) **Export secret as Helm Chart** - on a secret row. See [Download Secrets](#download-secrets).
+- ![Add variable](img/plus.svg) **Add variable** - in the header of a secret's variable table. See [Add Secured Variable](#add-secured-variable).
+- ![Delete](img/delete.svg) - on a variable row, appears when you hover over the row.
 
 ### Create Secret
-To create a secret, which represents a **secured storage object in Kubernetes**, click "**Add Secret**" button marked with ![plus](img/plus.svg), specify the name and confirm operation with "**Create**" button.
-As the result of this operation, there will be new Secret created with a given name in Kubernetes. Secret's name must be specified in lower case, start with a letter and contain no special symbols besides "-", which could be used as a delimiter.
 
-> ⚠️ Never **ever** attempt to override or re-create secret with the name "*cip-secured-variables-v2*", as it is reserved for **default** secret name. Any improper actions with default secret may lead to data corruption or system malfunction.
+A secret is a secured storage object in Kubernetes that holds secured variables.
 
-### Create Variable
-To add new variable, click actions menu icon ![plus](img/plus.svg) for respective secret, specify variable name and value in the respective fields. Finally, press button **"Add"** on the widget.
+1. On the **Secured** tab, click **Add Secret**. The **Add Secret** window opens.
+2. In **Name**, enter the secret name. It must start with a lowercase ASCII letter and contain only lowercase ASCII letters, digits, and hyphens.
+3. Click **Add**.
+
+The notification **Secret "secret_name" created** appears. If a secret with this name already exists, it is left unchanged.
+
+> ⚠️ Never try to override or re-create the secret named `cip-secured-variables-v2`, which is reserved for the **default** secret. Improper actions with the default secret may lead to data corruption or system malfunction.
+
+### Add Common Variable
+
+1. On the **Common** tab, click **Add Variable**. The **Add Variable** window opens.
+2. In **Name**, enter the variable name. It can contain ASCII letters, digits, hyphens, underscores, and periods.
+3. Optionally, enter a **Value**.
+4. Click **Add**.
+
+The notification **"Variable added"** appears, and the variable is shown at the top of the table, unless you sorted the table by a column. Reloading the table can change its position.
+
+> ⚠️ Adding a variable with an existing name replaces its value.
+
+### Add Secured Variable
+
+1. On the **Secured** tab, expand the secret.
+2. In the header of its variable table, click ![Add variable](img/plus.svg) **Add variable**. The **Add Variable** window opens.
+3. In **Name**, enter the variable name. It can contain ASCII letters, digits, hyphens, and underscores, but not periods.
+4. Optionally, enter a **Value**.
+5. Click **Add**.
+
+The notification **"Variable added"** appears, and the variable is shown at the top of the secret's table, unless you sorted the table by a column. Reloading the table can change its position.
+
+The default secret has no **Add variable** button, because you cannot add variables to it.
+
+> ⚠️ Adding a variable with an existing name replaces its value.
 
 ### Edit Variable Value
-To edit variable value, hover the mouse over the value field, and click it, when you see icon ![edit](img/edit.svg). Type new value and press **```Enter```**.
 
-### Delete Variable
-To delete variable(s), select the suitable variables by checkbox near variable key (name) and press ![delete](img/delete.svg). To delete every variable from the secret, mark the secret with checkbox, click ![delete](img/delete.svg) and confirm operation (secret itself won't be removed).
+1. Click the value of the variable.
+2. Type the new value. Press **Shift+Enter** to add a line break.
+3. Press **Enter** or click outside the field to save the value. To discard the change instead, press **Esc**.
 
-### Export Variables
-To export common variables, select the suitable variable by checkboxes near respective keys and click ![cloud-download](img/cloud-download.svg).
+For a secured variable, the field opens empty. If you leave it empty, the stored value does not change.
 
-> ℹ️ If no specific records are checked for export, all existing variables are going to be exported by pressing the export button.
+### Delete Variables
+
+To delete one variable:
+
+1. Hover over its row and click ![Delete](img/delete.svg).
+2. In the confirmation window, click **Delete**.
+
+To delete several variables:
+
+1. Select their checkboxes. To delete every variable from a secret, expand the secret and select the checkbox in the header of its variable table.
+2. Click ![Delete](img/delete.svg) **Delete selected variables** above the table.
+3. In the confirmation window, click **Delete**.
+
+Deleting all variables from a secret doesn't remove the secret itself. The [default variables](#default-variables) are restored during pod startup.
+
+### Export Common Variables
+
+1. On the **Common** tab, select the variables to export. To select all listed variables, select the checkbox in the table header.
+2. Click ![Export](img/cloud-download.svg) **Export selected variables**. The button is disabled until you select a variable.
+
+The browser downloads `common-variables.zip`, which contains `variables/common-variables.yaml`. The export does not include the `namespace` and `tenant_id` default variables.
 
 ### Download Secrets
-To download a secret from "**Secured Variables**" tab, click on ![cloud-download](img/cloud-download.svg) for respective secret record. Resulted file will have **.yaml** format.
 
-### Import Variables
-To import variables via UI capabilities, press ![cloud-upload](img/cloud-upload.svg) button on respective tab for common variables, upload single file in **.yaml** or **.yml** format and press "**Import**". Archive resulted in export chain operation may also be a subject for import if it contains variables in it.
+1. On the **Secured** tab, find the row of the secret.
+2. Click ![Export](img/cloud-download.svg) **Export secret as Helm Chart**.
+
+The browser downloads a `.yaml` file named after the secret.
+
+> ⚠️ The file contains the secret's values in Base64 encoding, which is not encryption. Store the file securely.
+
+### Import Common Variables
+
+1. On the **Common** tab, click ![Import](img/cloud-upload.svg) **Import variables**. The **Import variables** window opens.
+2. Drag a **.yaml** or **.yml** file into the window, or click to choose it.
+3. Optionally, to import only some of the variables, click **Preview** and select them. If you select none, all variables in the file are imported.
+4. Click **Import**.
+
+The notification **"Imported successfully"** appears. The imported variables are written to Consul and override existing variables with the same names. Variables that [Import Instructions](../4__Import_Instructions/readme.md) mark to be ignored are not imported.
+
+A common variables export is a ZIP archive, so extract `variables/common-variables.yaml` from it before the import. To import the common variables in a chain export archive, use [chain import](../../01__Chains/readme.md).
 
 YAML file sample:
 
@@ -140,34 +210,27 @@ KAFKA_URL: "kafka.test-service:0000"
 MAX_USER_COUNT: "10000"
 namespace: "Cloud_space"
 ENV_TYPE: "PROD"
-1: "1"
+"1": "1"
 ```
-If there are Import Instructions configured for common variables that are going to be imported, system **ignores** them during the import process. Find more details about Import Instructions in the respective article: [Import Instructions](../4__Import_Instructions/readme.md).
-> ℹ️ There are syntax specifics, that shall be considered:
+
+> ℹ️ **Notes:**
 >
-> - every numeric key shall be wrapped with quotation marks.
-> - both key and value will be imported with AS-IS letter cases.
-
-As the result of the import, new variables will be published to the respective storages:
-
-- **Consul** - for common variables.
-
-Variable's values **will override** the ones that are currently available in the storages, if the variables names match.
+> - Wrap every numeric key in quotation marks.
+> - Keys and values keep their letter case on import.
 
 ## Data Storage
 
 ---
 
-Each common variables are stored in Consul by the following path:
+- Each common variable is stored in Consul by the following path:
 
-```text
-config/{namespace}/cip-engine-configurations/variables/common/{variableName}
-```
+  ```text
+  config/{namespace}/cip-engine-configurations/variables/common/{variableName}
+  ```
 
-Secured variables are stored in K8S secrets.
+- Secured variables are stored in Kubernetes secrets.
 
 ## Configuration
 
 ---
-
-Configuration could be done via CIP user interface or via native functionality of K8s / Consul.
+You can configure variables in the CIP user interface or with the native tools of Kubernetes and Consul.

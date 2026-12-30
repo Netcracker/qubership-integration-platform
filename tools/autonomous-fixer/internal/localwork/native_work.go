@@ -17,10 +17,12 @@ func (d *engineeringRun) nativeAuthorPrompt(evidence string) string {
 	reviewer := d.Config.ReviewProfile
 	reviewAssignment := fmt.Sprintf("Use Codex's native subagents for the review with model %s and %s reasoning effort.", reviewer.Model, reviewer.Effort)
 	hostedVerification := ""
-	draft := ""
 	completion := "End with one line: Outcome: fixed, Outcome: needs-human, or Outcome: blocked."
 	if d.Config.Hosted {
 		completion = "Submit the final result using the local socket instructions below."
+		if d.Config.AssignmentKind.needsDraft() {
+			completion += " Read change-description-authoring and english-developer-style before drafting the pull_request fields. Use plain text. In verification, include repeatable steps, results and any visual evidence. Prefix each command reproducible from the repository root with Command: on its own line. Keep runner paths, issue links and signatures out of the draft. The controller adds links and a signature."
+		}
 		reviewAssignment = "Use the native OpenCode " + experimentruntime.HostedOpenCodeReviewer + " subagent with its configured model and variant."
 		hostedVerification = `The hosted stack is preprovisioned. Set E2E_PROVISION=auto for the first product check after changing a deployed backend or chart. Use the default E2E_PROVISION=never for subsequent checks.
 
@@ -35,21 +37,6 @@ When the reviewer chooses inputs for a base and candidate comparison, run the co
 These hosted rules take precedence over the engineering guide for the cases below.
 - If the base reproduction and a healthy control fail at the same environment prerequisite, record both results as an environment failure. Retry the live check only when there is evidence that the prerequisite has recovered. Use a focused regression test or another check that exercises the affected behavior if available. State what this evidence establishes and report what the live run could not verify. Submit blocked if the environment still prevents verification of a required criterion.
 - After review, run only checks tied to a finding, a change that invalidates earlier evidence, or an unverified acceptance criterion. Complete the required final verification and reuse earlier results that still apply. Finish when the evidence covers the current candidate and all review findings are resolved.
-`
-		draft = `
-If you fixed the issue, read the change-description-authoring and english-developer-style skills. Finish your report with the following draft for the maintainer. Use these headings and labels. Use plain text or bulleted lists. The controller adds the issue link, evidence link, and signature.
-
-PR title: fix(<module>): <symptom in the reporter's words>
-## Why
-Name the product path, symptom, and relevant before and after evidence.
-## What
-Explain the change in behavior and the reason for the approach.
-## How to verify
-Give steps a maintainer can repeat from a fresh checkout. For a visual change, name the product screen, action, and visible result. If you measured it with a temporary script, report the measurement and the evidence filename.
-Use "Command: " only for commands that work with repository files and documented prerequisites. Start from the repository root and write each command on its own line without Markdown backticks. Use plain text and put its result on the next line. Refer to runner-only files by their artifact names in the evidence description.
-End-to-end decision: Name the regression test, target, command from this section, and observed results before and after the fix. If no end-to-end case is needed, name the reason in AGENTS.md and explain why it applies to this change.
-## For the reviewer
-Name any generated contract change, changed test expectation, or decision the maintainer must review. Leave this section empty if there is nothing to flag.
 `
 	}
 	var requirements strings.Builder
@@ -85,15 +72,16 @@ For this comparison, run the same inputs on the base revision and the candidate 
 %s
 Keep the patch in this worktree and save useful evidence under %q. This local run ends with a report. Do not commit, push, publish, write to GitHub, or remove the worktree.
 
-Report what you changed, what you observed, and any unresolved blockers in ordinary prose. %s Use fixed when the applicable verification and review are complete.
-%s`, workcontext.EngineeringGuide, filepath.Join(d.Config.TaskDirectory, "task.md"), reviewAssignment, requirements.String(), hostedVerification, evidence, completion, draft)
+Report what you changed, what you observed, and any unresolved blockers in ordinary prose. %s Use fixed only for a verified and reviewed patch.`, workcontext.EngineeringGuide, filepath.Join(d.Config.TaskDirectory, "task.md"), reviewAssignment, requirements.String(), hostedVerification, evidence, completion)
 }
 
 var errUnansweredForm = errors.New("OpenCode requested interactive input on an unattended runner")
 
 const nativeFormRecoveryPrompt = "An interactive form interrupted the previous turn. The controller discarded any earlier submission. Check the status of any pending verification and finish any missing checks and review in this checkout. Use the original evidence directory. Submit a fresh result through the new socket below. If a maintainer decision is still pending, resubmit the question with needs-human. If you cannot complete verification, submit blocked with the reason. Do not open another form."
 
-const nativeAuthorContinuationPrompt = "Your previous turn ended without a submitted result. Use the existing observations to submit the result now. Do not edit files, rerun checks, or request another review. If the evidence is incomplete, submit the blocker or the question. Include the maintainer draft from your earlier work if the fix is verified."
+const nativeReviewRecoveryPrompt = "Refresh the diff and launch a fresh qip-reviewer for the failed assignment on the current candidate. Include the original task and any updates since the previous review. Wait for delivery, address findings, and verify any repairs before submitting a fresh result. Use the original evidence directory. If any blocker remains, including a failed replacement review, submit blocked."
+
+const nativeAuthorContinuationPrompt = "Your previous turn ended without a submitted result. Use the existing observations to submit the result now. Do not edit files, rerun checks, or request another review. If the evidence is incomplete, submit the blocker or the question."
 
 func configureNativeReviewers(command *experimentruntime.Command, reviewer experimentruntime.Profile) {
 	for i := 0; i+1 < len(command.Args); i++ {
@@ -181,6 +169,15 @@ func (d *engineeringRun) runNative(ctx context.Context) (report workcycle.Report
 		after := recordSource()
 		if d.Config.Hosted {
 			report.Status, report.Summary = submission.report(result.Text)
+			if report.Status == "no-change" && (after.ID == "" || len(after.ChangedPaths) != 0) {
+				report.Status, report.Summary = "blocked", "The worker could not confirm a clean PR checkout for the no-change report. Inspect the recovery patch."
+			}
+			if err == nil && submission.Outcome == "fixed" && after.ID != "" && len(after.ChangedPaths) == 0 {
+				report.Status, report.Summary = "blocked", "The author reported a fix without a patch. Review the verification evidence before retrying.\n\n"+report.Summary
+			}
+			if report.Status == "author-reported-fixed" && d.Config.AssignmentKind.needsDraft() {
+				report.PullRequest = &submission.PullRequest
+			}
 		} else {
 			report.Summary = normalizeAuthorOutcome(result.Text)
 			report.Status = authorReportedStatus(report.Summary)
@@ -193,6 +190,10 @@ func (d *engineeringRun) runNative(ctx context.Context) (report workcycle.Report
 	}
 	after, err := authorTurn(recordSource(), "")
 	recoverForm := err == errUnansweredForm
+	recoverReview := d.callsBeforeRecovery > 0 && err == nil
+	if recoverReview {
+		report.Warnings = append(report.Warnings, d.reviewFailure.Error()+". The author gets one turn to obtain a replacement review.")
+	}
 	block := func(reason string) (workcycle.Report, error) {
 		report.Status = "blocked"
 		if recoverForm {
@@ -201,7 +202,7 @@ func (d *engineeringRun) runNative(ctx context.Context) (report workcycle.Report
 		report.Summary = reason
 		return report, nil
 	}
-	if !recoverForm && (err != nil || !d.Config.Hosted || report.Status != "author-reported") {
+	if !recoverReview && !recoverForm && (err != nil || !d.Config.Hosted || report.Status != "author-reported") {
 		return report, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -220,6 +221,8 @@ func (d *engineeringRun) runNative(ctx context.Context) (report workcycle.Report
 	prompt := nativeAuthorContinuationPrompt
 	if recoverForm {
 		prompt = nativeFormRecoveryPrompt
+	} else if recoverReview {
+		prompt = d.reviewFailure.Error() + ". " + nativeReviewRecoveryPrompt + hostedReviewInstructions(d.reviewRefreshSocket)
 	}
 	final, err := authorTurn(after, prompt)
 	if err == errUnansweredForm {
@@ -229,12 +232,12 @@ func (d *engineeringRun) runNative(ctx context.Context) (report workcycle.Report
 	}
 	if err != nil {
 		var failure resumedOpenCodeFailure
-		if recoverForm && ctx.Err() == nil && errors.As(err, &failure) {
+		if (recoverForm || recoverReview) && ctx.Err() == nil && errors.As(err, &failure) {
 			return block(failure.Error() + " See runtime-failure.json in the author evidence.")
 		}
 		return report, err
 	}
-	if !recoverForm && report.Status == "author-reported-fixed" && (after.ID == "" || after.ID != final.ID) {
+	if !recoverReview && !recoverForm && (report.Status == "author-reported-fixed" || report.Status == "no-change") && (after.ID == "" || after.ID != final.ID) {
 		return block("The reporting turn could not confirm the verified candidate was unchanged. Inspect the author evidence and recovery patch before retrying.")
 	}
 	if report.Status == "author-reported" {

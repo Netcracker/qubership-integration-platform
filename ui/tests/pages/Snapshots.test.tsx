@@ -17,6 +17,8 @@ const mockUseParams = jest.fn(() => ({ chainId: "chain-1" }));
 const mockNavigate = jest.fn();
 const chainRefreshMock = jest.fn().mockResolvedValue(undefined);
 const mockConfirmAndRun = jest.fn();
+const mockSnapshotRequestFailed = jest.fn();
+const mockLabelSaveRejected = jest.fn();
 const mockGetSnapshots = jest.spyOn(api, "getSnapshots");
 const mockCreateSnapshot = jest.spyOn(api, "createSnapshot");
 const mockRevertToSnapshot = jest.spyOn(api, "revertToSnapshot");
@@ -95,7 +97,7 @@ jest.mock("../../src/permissions/ProtectedButton.tsx", () => ({
 
 jest.mock("../../src/hooks/useNotificationService.tsx", () => {
   const notificationService = {
-    requestFailed: jest.fn(),
+    requestFailed: (...args: unknown[]) => mockSnapshotRequestFailed(...args),
     errorWithDetails: jest.fn(),
     info: jest.fn(),
     warning: jest.fn(),
@@ -141,7 +143,25 @@ jest.mock("../../src/permissions/Require.tsx", () => ({
 }));
 
 jest.mock("../../src/components/InlineEdit.tsx", () => ({
-  InlineEdit: ({ viewer }: { viewer: React.ReactNode }) => <>{viewer}</>,
+  InlineEdit: ({
+    viewer,
+    onSubmit,
+  }: {
+    viewer: React.ReactNode;
+    onSubmit?: (values: { name: string }) => Promise<void>;
+  }) => (
+    <>
+      {viewer}
+      {onSubmit && (
+        <button
+          type="button"
+          onClick={() => void onSubmit({ name: "renamed snapshot" })}
+        >
+          Edit snapshot name
+        </button>
+      )}
+    </>
+  ),
 }));
 
 jest.mock("../../src/components/table/TextValueEdit.tsx", () => ({
@@ -149,7 +169,20 @@ jest.mock("../../src/components/table/TextValueEdit.tsx", () => ({
 }));
 
 jest.mock("../../src/components/table/LabelsEdit.tsx", () => ({
-  LabelsEdit: () => <span />,
+  LabelsEdit: ({ onSave }: { onSave: (labels: string[]) => Promise<void> }) => (
+    <button
+      type="button"
+      onClick={async () => {
+        try {
+          await onSave(["updated"]);
+        } catch (error) {
+          mockLabelSaveRejected(error);
+        }
+      }}
+    >
+      Edit labels
+    </button>
+  ),
 }));
 
 jest.mock("../../src/components/labels/EntityLabels.tsx", () => ({
@@ -236,6 +269,51 @@ describe("Snapshots chain header toolbar", () => {
     mockGetSnapshots.mockResolvedValue([]);
     mockCreateSnapshot.mockResolvedValue(baseSnapshot("new-snap", "new"));
     mockRevertToSnapshot.mockResolvedValue(baseSnapshot("rev", "reverted"));
+    mockSnapshotRequestFailed.mockClear();
+    mockLabelSaveRejected.mockClear();
+  });
+
+  test("propagates a label update failure to LabelsEdit", async () => {
+    mockGetSnapshots.mockResolvedValue([
+      baseSnapshot("snap-1", "snapshot one"),
+    ]);
+    const updateError = new Error("save failed");
+    jest.mocked(api.updateSnapshot).mockRejectedValue(updateError);
+
+    renderSnapshots();
+    const row = await screen.findByRole("row", { name: /snapshot one/i });
+    fireEvent.click(within(row).getByRole("button", { name: "Edit labels" }));
+
+    await waitFor(() =>
+      expect(api.updateSnapshot).toHaveBeenCalledWith(
+        "snap-1",
+        "snapshot one",
+        [{ name: "updated", technical: false }],
+      ),
+    );
+    expect(mockLabelSaveRejected).toHaveBeenCalledWith(updateError);
+    expect(mockSnapshotRequestFailed).not.toHaveBeenCalled();
+  });
+
+  test("reports a snapshot name update failure", async () => {
+    mockGetSnapshots.mockResolvedValue([
+      baseSnapshot("snap-1", "snapshot one"),
+    ]);
+    const updateError = new Error("save failed");
+    jest.mocked(api.updateSnapshot).mockRejectedValue(updateError);
+
+    renderSnapshots();
+    const row = await screen.findByRole("row", { name: /snapshot one/i });
+    fireEvent.click(
+      within(row).getByRole("button", { name: "Edit snapshot name" }),
+    );
+
+    await waitFor(() =>
+      expect(mockSnapshotRequestFailed).toHaveBeenCalledWith(
+        "Failed to update snapshot",
+        updateError,
+      ),
+    );
   });
 
   test("registers header toolbar with search and Compare / Delete / Create", async () => {

@@ -40,6 +40,7 @@ const mockUpdateMcpSystem = jest.fn();
 const mockDeleteMcpSystem = jest.fn();
 const mockExportMcpSystems = jest.fn();
 const mockRequestFailed = jest.fn();
+let mockCapturedLabelsSave: ((labels: string[]) => Promise<void>) | undefined;
 const mockNavigate = jest.fn();
 const mockShowModal = jest.fn();
 const mockDownloadFile = jest.fn();
@@ -236,7 +237,32 @@ jest.mock("../../../../src/components/labels/EntityLabels.tsx", () => ({
 }));
 
 jest.mock("../../../../src/components/table/LabelsEdit.tsx", () => ({
-  LabelsEdit: () => <div data-testid="labels-edit" />,
+  LabelsEdit: ({
+    labels,
+    onSave,
+  }: {
+    labels: { name: string; technical: boolean }[];
+    onSave: (values: string[]) => Promise<void>;
+  }) => {
+    mockCapturedLabelsSave = onSave;
+    return (
+      <>
+        <span data-testid="entity-labels">
+          {labels.map((label) => label.name).join(", ")}
+        </span>
+        <button
+          data-testid="inline-edit-submit"
+          onClick={() =>
+            void onSave(
+              labels.filter((label) => !label.technical).map((l) => l.name),
+            )
+          }
+        >
+          Submit
+        </button>
+      </>
+    );
+  },
 }));
 
 jest.mock("antd", () => {
@@ -294,6 +320,7 @@ function renderPage() {
 describe("McpServiceList", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCapturedLabelsSave = undefined;
     mockFilters = [];
     mockGetMcpSystems.mockResolvedValue([]);
     mockFilterMcpSystems.mockResolvedValue([]);
@@ -742,5 +769,18 @@ describe("McpServiceList", () => {
     await waitFor(() =>
       expect(screen.getByText("updated-label")).toBeInTheDocument(),
     );
+  });
+
+  it("should propagate label update failures without notifying twice", async () => {
+    const error = new Error("update unavailable");
+    mockUpdateMcpSystem.mockRejectedValue(error);
+    mockGetMcpSystems.mockResolvedValue([
+      makeMcpSystem({ id: "mcp-1", labels: [] }),
+    ]);
+    renderPage();
+    await screen.findByText("Test MCP");
+
+    await expect(mockCapturedLabelsSave!(["new-label"])).rejects.toBe(error);
+    expect(mockRequestFailed).not.toHaveBeenCalled();
   });
 });

@@ -96,6 +96,25 @@ mention in a merged help PR leaves the issue eligible. The queue processes selec
 queue run claims the issue and its implementing changes after preparation. Manual and automatic runs
 share a queue for each issue. Actions runs one applied publication job at a time across the repository.
 
+The queue and manual `run` operations with **Apply** enabled read the latest `main` revision from
+GitHub after installing the tools, just before model work. If the revision differs from the prepared
+one, the workflow skips the model call and prepares the issue again. It retries once in the same run.
+The same retry applies if the queue detects a stale revision while claiming the issue or if the publisher
+rejects a stale assessment before saving publication state. Dry runs, `prepare`, and `reconcile` skip this retry.
+
+The second assessment uses fresh source and help. It stops if someone reopens a closed issue,
+moves it out of **In doc review**, or changes its requirements, project item, linked implementation,
+or related reviews (including child issues and the original issue of a duplicate).
+If the issue no longer qualifies, the manual retry fails and the run summary explains why.
+The queue reports the stop in its progress comment when it has one.
+Look for artifacts ending in `-refresh`. If both assessments called a model, the final signature
+includes both attempts and omits totals for incomplete measurements.
+
+If the revision changes again, inspect the run before starting a new assessment.
+For a queue run, **Re-run failed jobs** keeps the original claim and links the result to the latest attempt.
+The queue updates the original progress comment if it created one. If the first claim failed before
+the queue posted a comment, check the run summary.
+
 The progress comment links to the run. The publisher edits that comment when it has a decision. If work or
 publication stops, a final job updates the same comment with the reason and recovery instructions. If GitHub
 cancels that job too, the original run link remains available.
@@ -115,7 +134,7 @@ assess the issue again against the current default branch. For a manual run, sta
 `operation=run`. If publication already has a saved record, use **Re-run failed jobs** after the blocking PRs close.
 If the publisher reports a stale assessment, reconcile any saved publication before starting a fresh assessment.
 
-If a claimed run stops before documentation work or publication starts, a later queue run can try again. Once either
+The queue checks every attempt from the original claim onward. If none started documentation work or publication, a later queue run can try again. Once either
 step starts, the queue skips the same issue and implementing changes on later runs unless publication waits for an
 overlapping documentation PR. This also applies to duplicate and not-planned issues that go straight to publication.
 Use the manual `run` operation to retry after inspecting the queue run. If a publication is still open, use
@@ -214,7 +233,8 @@ packet. A reopened issue invalidates a plan prepared while it was closed.
 starts assessment. When only supplementary retrieval is incomplete, Jev can classify a verified diff of up to
 128 KiB (131072 bytes) with a usable current help page or excerpt. The request includes the retrieval
 limitations. A confident positive result can start a documentation draft. A confident negative result can close the issue when the only limitation is a missing source-to-help mapping.
-When the 20-page limit prevents the search from following an eligible local link to an existing page, a confident `internal_only` or `outside_help_scope` decision can also close the issue if the full implementation diff and selected help pages are available and any other gaps are missing source-to-help mappings.
+With the full implementation diff and selected help pages available, a confident `internal_only` or `outside_help_scope` decision can also close the issue if the search reaches the 20-page limit for local links.
+For changes confined to `tools/autonomous-fixer/` and its `agent-*` workflows, the same rule covers file count and remaining byte limits on automatically selected sources. Both cases allow missing source-to-help mappings. See [Jev routing](JEV.md) for the exact scope.
 For other supplementary gaps, automatic closure requires every changed path to be one of the following: files under `.github/workflows/`,
 `.github/release-drafter-config.yml`, or `scripts/build-bom.sh`. Completed output includes an immutable feedback
 record. A result that still needs an owner decision is preserved as an unresolved run and cannot publish

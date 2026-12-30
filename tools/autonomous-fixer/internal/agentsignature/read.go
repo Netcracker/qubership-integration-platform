@@ -71,6 +71,29 @@ func (u DocumentationUsage) Line() string {
 	return prefix + strings.Join(parts, " · ") + "\n\n" + footer
 }
 
+func (u DocumentationUsage) WithPrevious(previous *DocumentationUsage) DocumentationUsage {
+	if previous == nil {
+		return u
+	}
+	if u.Model == "" {
+		return *previous
+	}
+	total := DocumentationUsage{Signature: u.Signature}
+	for _, usage := range []DocumentationUsage{u, *previous} {
+		if len(usage.Models) == 0 {
+			total.record(usage.Signature)
+		}
+		for _, row := range usage.Models {
+			total.record(row)
+		}
+	}
+	total.Input = add(u.Input, previous.Input)
+	total.Cached = add(u.Cached, previous.Cached)
+	total.Output = add(u.Output, previous.Output)
+	total.USD = addUSD(u.USD, previous.USD)
+	return total
+}
+
 func (u DocumentationUsage) Append(body string) string {
 	return appendUsage(body, u.Line())
 }

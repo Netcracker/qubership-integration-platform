@@ -53,7 +53,7 @@ func (a ScheduledAttempt) url(repo string) string {
 	return fmt.Sprintf("https://github.com/%s/actions/runs/%d/attempts/%d", repo, a.RunID, a.Attempt)
 }
 
-func scheduleBasis(plan Plan) string {
+func (plan Plan) ReviewBasis() string {
 	if plan.RelationshipBasis != "" {
 		return plan.RelationshipBasis
 	}
@@ -223,7 +223,7 @@ func IsScheduleWorkflow(event, path string) bool {
 }
 
 func previousScheduleWork(ctx context.Context, actions *fixer.GitHubClient, repo string, issue int, attempt ScheduledAttempt) (string, error) {
-	path := fmt.Sprintf("/actions/runs/%d/attempts/%d", attempt.RunID, attempt.Attempt)
+	path := fmt.Sprintf("/actions/runs/%d", attempt.RunID)
 	var run fixer.WorkflowRun
 	if err := actions.Request(ctx, "GET", path, nil, &run); err != nil {
 		return "", err
@@ -232,14 +232,14 @@ func previousScheduleWork(ctx context.Context, actions *fixer.GitHubClient, repo
 	legacyRun := workflow == scheduleWorkflow && (run.Event == "issue_comment" || run.Event == "schedule")
 	// A pull_request_target run reports the contributor's head even though GitHub runs the base workflow.
 	wrongHead := run.Event != "pull_request_target" && (run.HeadRepository.FullName != repo || run.HeadBranch != "main")
-	if run.ID != attempt.RunID || run.RunAttempt != attempt.Attempt || wrongHead || (hasRef && ref != "main" && ref != "refs/heads/main") ||
+	if run.ID != attempt.RunID || run.RunAttempt < attempt.Attempt || wrongHead || (hasRef && ref != "main" && ref != "refs/heads/main") ||
 		(!IsScheduleWorkflow(run.Event, workflow) && !legacyRun) {
 		return "", fmt.Errorf("scheduled run identity differs from its claim")
 	}
 	if run.Status != "completed" {
 		return "active-docs-run", nil
 	}
-	rows, err := actions.List(ctx, path+"/jobs", "jobs")
+	rows, err := actions.List(ctx, path+"/jobs?filter=all", "jobs")
 	if err != nil {
 		return "", err
 	}
@@ -248,11 +248,15 @@ func previousScheduleWork(ctx context.Context, actions *fixer.GitHubClient, repo
 	for _, raw := range rows {
 		var job struct {
 			Name, Status, Conclusion string
+			RunAttempt               int    `json:"run_attempt"`
 			RunnerID                 *int64 `json:"runner_id"`
 			Steps                    []struct{ Name, Status, Conclusion string }
 		}
 		if err := json.Unmarshal(raw, &job); err != nil {
 			return "", err
+		}
+		if job.RunAttempt > 0 && job.RunAttempt < attempt.Attempt {
+			continue
 		}
 		stepName := "Run documentation work"
 		if job.Name == publishJob || strings.HasSuffix(job.Name, " / "+publishJob) {
@@ -286,7 +290,7 @@ func scheduleIssueBlock(ctx context.Context, c *Client, actions *fixer.GitHubCli
 	if err != nil {
 		return nil, false, err
 	}
-	basis := scheduleBasis(plan)
+	basis := plan.ReviewBasis()
 	type priorClaim struct {
 		attempt ScheduledAttempt
 		body    string
@@ -314,18 +318,18 @@ func scheduleIssueBlock(ctx context.Context, c *Client, actions *fixer.GitHubCli
 				return nil, false, fmt.Errorf("invalid owned documentation publication state")
 			}
 			if publication.Status == "superseded" {
-				if actions != nil && publication.Plan.BaseSHA == plan.BaseSHA && scheduleBasis(*publication.Plan) == basis {
+				if actions != nil && publication.Plan.BaseSHA == plan.BaseSHA && publication.Plan.ReviewBasis() == basis {
 					return &ReviewHold{Reason: "basis-already-attempted"}, false, nil
 				}
 				continue
 			}
-			if publication.PRNumber > 0 && (publication.Status != "completed" || scheduleBasis(*publication.Plan) == basis) {
+			if publication.PRNumber > 0 && (publication.Status != "completed" || publication.Plan.ReviewBasis() == basis) {
 				return &ReviewHold{Reason: "existing-docs-pr", PullRequests: []int{publication.PRNumber}}, false, nil
 			}
 			if publication.Status != "completed" {
 				return &ReviewHold{Reason: "publication-in-progress"}, false, nil
 			}
-			if actions != nil && scheduleBasis(*publication.Plan) == basis {
+			if actions != nil && publication.Plan.ReviewBasis() == basis {
 				return &ReviewHold{Reason: "basis-already-published"}, false, nil
 			}
 		}
@@ -454,7 +458,7 @@ func discoverIssues(ctx context.Context, c *Client, actions *fixer.GitHubClient,
 			default:
 				related = sharedImplementationHold(prepared.Plan, pending)
 				if related == nil {
-					report.Eligible = append(report.Eligible, ScheduleCandidate{Issue: issue, Basis: scheduleBasis(prepared.Plan)})
+					report.Eligible = append(report.Eligible, ScheduleCandidate{Issue: issue, Basis: prepared.Plan.ReviewBasis()})
 					continue
 				}
 				reason = related.Reason
@@ -476,13 +480,16 @@ func ClaimSchedule(ctx context.Context, c *Client, actions *fixer.GitHubClient, 
 	if err := validatePublicationPlan(plan); err != nil {
 		return false, nil, err
 	}
-	if basis != scheduleBasis(plan) || attempt.RunID <= 0 || attempt.Attempt <= 0 {
+	if basis != plan.ReviewBasis() || attempt.RunID <= 0 || attempt.Attempt <= 0 {
 		return false, &ReviewHold{Reason: "basis-changed"}, nil
 	}
 	if err := Authorize(ctx, c, actor); err != nil {
 		return false, nil, err
 	}
 	current, err := Revalidate(ctx, c, plan)
+	if errors.Is(err, errStaleBase) && current.ProjectStatus == plan.Project.ReviewOptionID {
+		return false, nil, ErrRefreshBeforeWrite
+	}
 	if err != nil {
 		if hold := AsReviewHold(err); hold != nil {
 			return false, hold, nil
@@ -499,12 +506,23 @@ func ClaimSchedule(ctx context.Context, c *Client, actions *fixer.GitHubClient, 
 	if err != nil {
 		return false, nil, err
 	}
-	hold, ownClaim, err := scheduleIssueBlock(ctx, c, actions, plan, publisher.ID, attempt)
-	if hold != nil {
-		return false, hold, nil
+	claim := attempt
+	original, bound := plan.workflowAttempt()
+	if bound && original.RunID == attempt.RunID && original.Attempt <= attempt.Attempt {
+		claim = original
 	}
-	if err != nil || ownClaim {
-		return ownClaim, nil, err
+	hold, ownClaim, err := scheduleIssueBlock(ctx, c, actions, plan, publisher.ID, claim)
+	if hold != nil || err != nil {
+		return false, hold, err
+	}
+	if bound && original != claim {
+		return false, nil, fmt.Errorf("documentation claim does not belong to this run")
+	}
+	if ownClaim {
+		return true, nil, nil
+	}
+	if claim != attempt {
+		return false, nil, fmt.Errorf("the original documentation claim is missing")
 	}
 	path := fmt.Sprintf("/issues/%d/comments", plan.IssueNumber)
 	marker := scheduleReceipt(basis, attempt)

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/fixer"
 )
 
@@ -407,7 +408,7 @@ func TestPublishUpdatesScheduledClaim(t *testing.T) {
 		plan.ID = ""
 		plan.ID = Digest(plan)
 		c, a := apiFixture(t, plan)
-		claim := issueComment{ID: 5, User: fixer.GitHubUser{ID: 99}, Body: scheduleReceipt(scheduleBasis(plan), ScheduledAttempt{42, 2}) + "\nChecking documentation."}
+		claim := issueComment{ID: 5, User: fixer.GitHubUser{ID: 99}, Body: scheduleReceipt(plan.ReviewBasis(), ScheduledAttempt{42, 2}) + "\nChecking documentation."}
 		a.comments = []issueComment{claim}
 		options := PublishOptions{Actor: "alice", Apply: true, SourcePath: source}
 		for i := 0; i < 2; i++ {
@@ -418,6 +419,30 @@ func TestPublishUpdatesScheduledClaim(t *testing.T) {
 		}
 		if len(a.comments) != 1 || a.commentCreates != 0 || !strings.Contains(a.comments[0].Body, "[View workflow run](https://github.com/org/repo/actions/runs/42/attempts/2)") {
 			t.Fatal("expected the result and run link on the original comment")
+		}
+	}
+}
+
+func TestPublishRefreshPreservesUsage(t *testing.T) {
+	plan, run, source := publicationFixture(t, true)
+	plan.RequestID, plan.ID = "42:2", ""
+	plan.ID = Digest(plan)
+	c, api := apiFixture(t, plan)
+	api.comments = []issueComment{{ID: 5, User: fixer.GitHubUser{ID: 99}, Body: scheduleReceipt(plan.ReviewBasis(), ScheduledAttempt{42, 2}) + "\nChecking documentation."}}
+	prior := agentsignature.DocumentationUsage{Signature: agentsignature.Signature{Model: "jev", Output: new(int64(19))}}
+	opts := PublishOptions{Actor: "alice", Apply: true, SourcePath: source, PreviousUsage: &prior, Attempt: ScheduledAttempt{42, 3}}
+	for range 2 {
+		result, err := Publish(t.Context(), c, plan, run, opts)
+		if err != nil || result.CommentID != 5 || api.commentCreates != 0 || api.prCreates != 1 {
+			t.Fatalf("refresh publication = %+v, %v, created %d comments, %d PRs", result, err, api.commentCreates, api.prCreates)
+		}
+		for _, body := range []string{api.comments[0].Body, api.pr.Body} {
+			if strings.Count(body, "jev out=19") != 1 || strings.Count(body, "<sub>🤖") != 1 || !strings.Contains(body, "out=79</sub>") {
+				t.Errorf("expected 19 earlier and 60 current output tokens in one footer, got %s", result.RunSignature)
+			}
+		}
+		if !strings.Contains(api.comments[0].Body, "/attempts/3)") {
+			t.Error("progress comment does not link to the publication attempt")
 		}
 	}
 }
@@ -621,10 +646,10 @@ func TestPublishStopsWhenMainAdvancesAfterWritingIntent(t *testing.T) {
 					api.head = strings.Repeat("e", 40)
 				}
 			}
-			options := PublishOptions{Actor: "alice", Apply: true}
+			options := PublishOptions{Actor: "alice", Apply: true, ManualRefresh: true}
 			for i := 0; i < 2; i++ {
 				result, err := Publish(t.Context(), c, plan, run, options)
-				if !errors.Is(err, errStaleBase) || result.Status != "superseded" || result.CommentID != 5 {
+				if !errors.Is(err, errStaleBase) || errors.Is(err, ErrRefreshBeforeWrite) || result.Status != "superseded" || result.CommentID != 5 {
 					t.Fatalf("publication %d: state=%+v, err=%v", i, result, err)
 				}
 			}
@@ -669,7 +694,7 @@ func TestScheduleStopSupersedesStaleStateWithFailureReason(t *testing.T) {
 	if err := p.saveState(t.Context(), Publication{Decision: "no_change", Status: "completing", InitialIssueState: "open"}); err != nil {
 		t.Fatal(err)
 	}
-	stop := ScheduleStop{Actor: "alice", Basis: scheduleBasis(plan), Current: ScheduledAttempt{RunID: 500, Attempt: 1}, Reason: "publish-stopped", PublicationFailure: PublicationFailedIssueClose}
+	stop := ScheduleStop{Actor: "alice", Basis: plan.ReviewBasis(), Current: ScheduledAttempt{RunID: 500, Attempt: 1}, Reason: "publish-stopped", PublicationFailure: PublicationFailedIssueClose}
 	for _, wantUpdate := range []bool{true, false} {
 		if updated, err := RecordScheduleStop(t.Context(), c, plan, stop); err != nil || updated != wantUpdate {
 			t.Fatalf("record stop: updated=%v, want=%v, err=%v", updated, wantUpdate, err)
@@ -702,7 +727,7 @@ func TestStalePRCreationRecoversByReadback(t *testing.T) {
 		t.Fatalf("reconciliation of unresolved PR: state=%+v, err=%v", result, err)
 	}
 	api.hidePR = false
-	stop := ScheduleStop{Actor: "alice", Basis: scheduleBasis(plan), Current: ScheduledAttempt{RunID: 500, Attempt: 1}, Reason: "publish-stopped", PublicationFailure: PublicationFailedDraftPR}
+	stop := ScheduleStop{Actor: "alice", Basis: plan.ReviewBasis(), Current: ScheduledAttempt{RunID: 500, Attempt: 1}, Reason: "publish-stopped", PublicationFailure: PublicationFailedDraftPR}
 	if updated, err := RecordScheduleStop(t.Context(), c, plan, stop); err != nil || !updated || !strings.Contains(api.comments[0].Body, "Pull request #3") || !strings.Contains(api.comments[0].Body, "`reconcile`") || strings.Contains(api.comments[0].Body, "Re-run failed jobs") {
 		t.Fatalf("stale publication notice: updated=%v, err=%v, body=%s", updated, err, api.comments[0].Body)
 	}
@@ -1246,5 +1271,43 @@ func TestDocumentationReferencesIgnoreFencedExamples(t *testing.T) {
 		if err := validateDocumentationPRBody(body+"\nRelated #2", plan); err == nil {
 			t.Fatal("accepted a conflicting issue after the example")
 		}
+	}
+}
+
+func TestQueueRefreshRequiresClaim(t *testing.T) {
+	plan, run, source := publicationFixture(t, false)
+	plan.RequestID, plan.ID = "42:2", ""
+	plan.ID = Digest(plan)
+	c, api := apiFixture(t, plan)
+	api.head = strings.Repeat("e", 40)
+	attempt := ScheduledAttempt{42, 2}
+	opts := PublishOptions{Actor: "alice", Apply: true, SourcePath: source, Attempt: attempt}
+	if _, err := Publish(t.Context(), c, plan, run, opts); !errors.Is(err, errStaleBase) || errors.Is(err, ErrRefreshBeforeWrite) {
+		t.Fatalf("unclaimed plan: %v", err)
+	}
+	claim := issueComment{ID: 5, User: fixer.GitHubUser{ID: 99}, Body: scheduleReceipt(plan.ReviewBasis(), attempt) + "\nChecking documentation."}
+	api.comments = []issueComment{claim}
+	if _, err := Publish(t.Context(), c, plan, run, opts); !errors.Is(err, ErrRefreshBeforeWrite) || api.closeCalls+api.doneCalls+api.commentCreates != 0 || api.comments[0].Body != claim.Body {
+		t.Fatalf("stale publication = %v, claim = %s", err, api.comments[0].Body)
+	}
+}
+
+func TestManualRefreshBeforePublication(t *testing.T) {
+	plan, run, source := publicationFixture(t, false)
+	plan.RequestID, plan.ID = "42:1", ""
+	plan.ID = Digest(plan)
+	c, api := apiFixture(t, plan)
+	api.head = strings.Repeat("e", 40)
+	opts := PublishOptions{Actor: "alice", Apply: true, SourcePath: source, Attempt: ScheduledAttempt{42, 1}, ManualRefresh: true}
+	if _, err := Publish(t.Context(), c, plan, run, opts); !errors.Is(err, ErrRefreshBeforeWrite) {
+		t.Fatalf("Publish(stale manual review) = %v, want refresh before write", err)
+	}
+	opts.ManualRefresh = false
+	if _, err := Publish(t.Context(), c, plan, run, opts); !errors.Is(err, errStaleBase) || errors.Is(err, ErrRefreshBeforeWrite) {
+		t.Fatalf("Publish(stale reassessment) = %v, want stale base without another refresh", err)
+	}
+	if api.closeCalls+api.doneCalls+api.commentCreates+api.prCreates+api.branchCreates != 0 {
+		t.Fatalf("stale review wrote to GitHub: close=%d, done=%d, comments=%d, PRs=%d, branches=%d",
+			api.closeCalls, api.doneCalls, api.commentCreates, api.prCreates, api.branchCreates)
 	}
 }

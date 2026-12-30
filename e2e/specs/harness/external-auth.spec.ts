@@ -112,4 +112,42 @@ test.describe("external authorization", () => {
       await new Promise<void>((closed, reject) => server.close((error) => error ? reject(error) : closed()));
     }
   });
+
+  test("sends each rotated credential on engine calls", async ({ playwright }, info) => {
+    const seen: Array<string | undefined> = [];
+    const server = createServer((req, res) => {
+      seen.push(req.headers.authorization);
+      res.end();
+    });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const original = process.env.QIP_E2E_EXTERNAL;
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Expected a TCP address.");
+      const base = `http://127.0.0.1:${address.port}`;
+      const auth = info.outputPath("rotating-auth.mjs");
+      await writeFile(
+        auth,
+        'let count = 0; export default { api: { getHeaders: () => ({ headers: { Authorization: `Bearer rotated-${++count}` } }) } };',
+      );
+      process.env.QIP_E2E_EXTERNAL = JSON.stringify({
+        run: "rotating-auth",
+        auth,
+        services: { engine: base },
+      });
+      const context = await playwright.request.newContext();
+      try {
+        const api = authenticatedRequest(context);
+        expect((await api.post(`${base}/routes/orders`, { data: {} })).status()).toBe(200);
+        expect((await api.post(`${base}/routes/orders`, { data: {} })).status()).toBe(200);
+      } finally {
+        await context.dispose();
+      }
+      expect(seen).toEqual(["Bearer rotated-1", "Bearer rotated-2"]);
+    } finally {
+      if (original === undefined) delete process.env.QIP_E2E_EXTERNAL;
+      else process.env.QIP_E2E_EXTERNAL = original;
+      await new Promise<void>((closed, reject) => server.close((error) => error ? reject(error) : closed()));
+    }
+  });
 });

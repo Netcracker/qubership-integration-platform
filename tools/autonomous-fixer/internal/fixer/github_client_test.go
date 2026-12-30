@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 type githubTestTransport func(*http.Request) (*http.Response, error)
@@ -18,7 +19,7 @@ func (f githubTestTransport) RoundTrip(req *http.Request) (*http.Response, error
 	return f(req)
 }
 
-func TestGitHubClientRetriesTransientGETOnce(t *testing.T) {
+func TestGitHubClientRetriesTransientReads(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		method string
@@ -31,7 +32,8 @@ func TestGitHubClientRetriesTransientGETOnce(t *testing.T) {
 		{"bad gateway", http.MethodGet, nil, http.StatusBadGateway, http.StatusOK, 2},
 		{"service unavailable", http.MethodGet, nil, http.StatusServiceUnavailable, http.StatusOK, 2},
 		{"gateway timeout", http.MethodGet, nil, http.StatusGatewayTimeout, http.StatusOK, 2},
-		{"persistent failure", http.MethodGet, nil, http.StatusServiceUnavailable, http.StatusBadGateway, 2},
+		{"two unavailable reads", http.MethodGet, nil, http.StatusServiceUnavailable, http.StatusOK, 3},
+		{"persistent failure", http.MethodGet, nil, http.StatusServiceUnavailable, http.StatusBadGateway, 3},
 		{"forbidden", http.MethodGet, nil, http.StatusForbidden, http.StatusForbidden, 1},
 		{"not implemented", http.MethodGet, nil, http.StatusNotImplemented, http.StatusNotImplemented, 1},
 		{"GET with a body", http.MethodGet, map[string]string{"body": "fixture"}, http.StatusServiceUnavailable, http.StatusServiceUnavailable, 1},
@@ -51,7 +53,7 @@ func TestGitHubClientRetriesTransientGETOnce(t *testing.T) {
 					if req.Header.Get("Authorization") != "Bearer fixture" {
 						t.Error("missing authorization")
 					}
-					if calls == 1 {
+					if calls < tc.calls {
 						return &http.Response{StatusCode: tc.first, Body: http.NoBody}, nil
 					}
 					return &http.Response{StatusCode: tc.last, Body: io.NopCloser(strings.NewReader(`{"id":7}`))}, nil
@@ -184,4 +186,29 @@ func TestGitHubClientRejectsRedirectAndBadCollections(t *testing.T) {
 			t.Errorf("accepted %q", path)
 		}
 	}
+}
+
+func TestSlowGitHubReadsShareOneRetryDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		transport := githubTestTransport(func(req *http.Request) (*http.Response, error) {
+			calls++
+			select {
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			case <-time.After(29900 * time.Millisecond):
+				return &http.Response{StatusCode: 503, Body: http.NoBody}, nil
+			}
+		})
+		client, err := NewGitHubClient("org/repo", "fixture", &http.Client{Transport: transport}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		err = client.Request(t.Context(), http.MethodGet, "/issues/1", nil, nil)
+		var failure *HTTPError
+		if elapsed := time.Since(start); elapsed > time.Minute || calls != 2 || !errors.As(err, &failure) || failure.Status != 503 {
+			t.Fatalf("slow GET took %s, calls = %d, err = %v, want the last 503 within one minute after two calls", elapsed, calls, err)
+		}
+	})
 }

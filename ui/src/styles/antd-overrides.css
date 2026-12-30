@@ -972,6 +972,17 @@ html
   }
 }
 
+.ant-layout-sider
+  .ant-menu.ant-menu-inline.ant-menu-light
+  .ant-menu-item-selected {
+  color: var(--vscode-textLink-foreground);
+  background-color: color-mix(
+    in srgb,
+    var(--vscode-textLink-foreground) 10%,
+    transparent
+  );
+}
+
 .ant-menu-item-selected {
   .ant-menu-title-content {
     font-weight: 500 !important;

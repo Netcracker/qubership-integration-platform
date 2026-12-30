@@ -27,7 +27,7 @@ func RecordScheduleStop(ctx context.Context, c *Client, plan Plan, stop Schedule
 	}
 	claimAttempt, ok := plan.workflowAttempt()
 	if !ok || stop.Current.RunID != claimAttempt.RunID || stop.Current.Attempt < claimAttempt.Attempt ||
-		plan.Repository != c.Repository || stop.Basis != scheduleBasis(plan) {
+		plan.Repository != c.Repository || stop.Basis != plan.ReviewBasis() {
 		return false, fmt.Errorf("documentation stop does not match the claimed run and basis")
 	}
 	if err := stop.Signature.Validate(); err != nil {
@@ -129,6 +129,11 @@ func stopMessage(reason string, failure PublicationFailure) (string, error) {
 	const retryWork = " To retry, run **QIP documentation agent** for this issue with `operation` set to `run` and `apply` enabled."
 	if reason != "publish-stopped" && failure != "" {
 		return "", fmt.Errorf("publication failure requires a publication stop")
+	}
+	if hold, ok := strings.CutPrefix(reason, "refresh-"); ok {
+		if message := documentationSkipMessage(hold); message != "" {
+			return "Documentation review stopped during reassessment. " + message, nil
+		}
 	}
 	switch reason {
 	case "needs-human":

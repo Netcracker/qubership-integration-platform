@@ -280,3 +280,49 @@ func TestCompletionRetainsAPreviouslyRecordedCandidate(t *testing.T) {
 		t.Fatalf("phase = %q, active = %d, questions = %d, runs = %d, want awaiting-publication, 0, 0, 1", state.Phase, len(active(state)), len(openQuestions(state)), len(api.Runs))
 	}
 }
+
+func TestDeliveryAdviceFollowsIssueEditsAndCompletion(t *testing.T) {
+	api := testGitHubServer(t)
+	edit, notify := editBeforeAdmission(t, api)
+	worker := RunIdentity{RunID: 500, RunAttempt: 1}
+	check := func(want string) {
+		t.Helper()
+		got := WorkerDeliveryWarning(api.Repository, 1, worker, api.Comments, "")
+		if want == "" && got != "" || !strings.Contains(got, want) {
+			t.Fatalf("delivery warning = %q, want %q", got, want)
+		}
+	}
+	check("reconcile-run")
+	actionCall(t, "control", edit)
+	check("/agent retry")
+	actionCall(t, "control", notify)
+	check("")
+}
+
+func TestDeliveryAdviceOnlyUsesTheCanonicalWorker(t *testing.T) {
+	api := testGitHubServer(t)
+	actionStartHosted(t, api)
+	worker := RunIdentity{RunID: 500, RunAttempt: 1}
+	check := func(run RunIdentity, want string) {
+		t.Helper()
+		got := WorkerDeliveryWarning(api.Repository, 1, run, api.Comments, "")
+		if want == "" && got != "" || !strings.Contains(got, want) {
+			t.Fatalf("delivery warning for %+v = %q, want %q", run, got, want)
+		}
+	}
+	check(worker, "reconcile-run")
+	check(RunIdentity{500, 2}, "")
+	for _, comment := range api.Comments {
+		if strings.Contains(comment.Body, stateMarker) {
+			copy := comment
+			copy.ID++
+			copy.User = api.Issue.User
+			api.Comments = append(api.Comments, copy)
+			check(worker, "reconcile-run")
+			api.Comments = append(api.Comments, comment)
+			check(worker, "Could not verify")
+			return
+		}
+	}
+	t.Fatal("missing controller state")
+}

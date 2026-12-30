@@ -1605,7 +1605,7 @@ const Chains = () => {
           rowKey="id"
           rowClassName={(record) =>
             [
-              "clickable-row",
+              record.itemType === CatalogItemType.CHAIN ? "clickable-row" : "",
               dropTargetId === record.id ? styles.dropTarget : "",
             ]
               .filter(Boolean)

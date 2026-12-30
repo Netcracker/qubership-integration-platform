@@ -15,12 +15,15 @@ import (
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/workcycle"
 )
 
-func (d *DocumentationRun) triageAttachment(name string) ([]byte, error) {
-	path := name
+func (d *DocumentationRun) taskPath(path string) string {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(d.Config.TaskDirectory, path)
 	}
-	path, err := filepath.EvalSymlinks(path)
+	return path
+}
+
+func (d *DocumentationRun) triageAttachment(name string) ([]byte, error) {
+	path, err := filepath.EvalSymlinks(d.taskPath(name))
 	if err != nil {
 		return nil, err
 	}

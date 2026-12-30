@@ -18,6 +18,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "../../support/page-guard.js";
 import { readSpecificationFixture } from "../../fixtures/templating.js";
 import { tokenized } from "../../support/run.js";
+import { trackRouteApi } from "../../support/route-settle.js";
 import { leftBehind } from "../../support/teardown.js";
 
 /** A route to open, and the path it settles on once its own redirects have run. */
@@ -29,12 +30,18 @@ interface Route {
 async function visit(page: Page, routes: readonly Route[]): Promise<void> {
   for (const route of routes) {
     await test.step(route.open, async () => {
-      await page.goto(route.open);
-      // Every request the screen sends on load has answered, so the guard has seen its status.
-      await page.waitForLoadState("networkidle");
-      await expect(page).toHaveURL((url) => url.pathname === (route.settles ?? route.open));
-      // The innermost landmark: an admin or developer tool renders its own inside the app's.
-      await expect(page.getByRole("main").last()).not.toBeEmpty();
+      const api = trackRouteApi(page);
+      try {
+        // Every load request to `/api/` has finished, so the page guard has seen its status.
+        await api.run(route.open, async () => {
+          await page.goto(route.open, { waitUntil: "load" });
+          await expect(page).toHaveURL((url) => url.pathname === (route.settles ?? route.open));
+          // The innermost landmark: an admin or developer tool renders its own inside the app's.
+          await expect(page.getByRole("main").last()).not.toBeEmpty();
+        });
+      } finally {
+        api.stop();
+      }
     });
   }
 }

@@ -487,6 +487,12 @@ export const ServiceApiSpecsTab: React.FC = () => {
           labels: labels.map((name) => ({ name, technical: false })),
         });
         await loadGroups(systemId);
+      } else if (isSpecification(record)) {
+        await api.updateSpecificationModel(record.id, {
+          ...record,
+          labels: labels.map((name) => ({ name, technical: false })),
+        });
+        await loadGroups(systemId);
       }
     },
     urlColumnTitle: endpointColumnTitleForProtocol(system?.protocol),

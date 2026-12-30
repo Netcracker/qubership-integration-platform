@@ -194,6 +194,10 @@ class HostedIssueTest(unittest.TestCase):
             self.assertEqual(missing_revision.returncode, 1)
             self.assertIn(b"requires its selected feedback", missing_revision.stderr)
             subprocess.run([*command, "--revision", revision_path], env=env, check=True)
+            self.assertEqual(
+                json.loads((assignment / "issue.json").read_text())["assignment_kind"],
+                "revision",
+            )
             task = (assignment / "task.md").read_text()
             self.assertIn("Original acceptance criteria.", task)
             self.assertIn(f"{pull}#issuecomment-12", task)
@@ -272,6 +276,10 @@ class HostedIssueTest(unittest.TestCase):
                 check=True,
             )
             task = (assignment / "task.md").read_text()
+            self.assertEqual(
+                json.loads((assignment / "issue.json").read_text())["assignment_kind"],
+                "ci-revision",
+            )
         self.assertIn(f"[Automatic request]({pull}#issuecomment-12)", task)
         for item in feedback[:-1]:
             self.assertIn(
@@ -573,7 +581,19 @@ export async function releaseUiServer(owner: number) {
             )
             sha = execute("git", "rev-parse", "HEAD", cwd=workspace)
             checkpoint, issue = admitted_issue(sha=sha)
-            hosted_issue.snapshot(checkpoint, issue, REPO, assignment, None)
+            feedback = None
+            if revision:
+                feedback = {
+                    "head": sha,
+                    "issue": issue["number"],
+                    "commentId": 12,
+                    "pullNumber": 900,
+                    "originRun": {"runId": 52, "runAttempt": 1},
+                    "feedback": [],
+                }
+            hosted_issue.snapshot(
+                checkpoint, issue, REPO, assignment, None, revision=feedback
+            )
 
             prepare = "hosted_prepare_revision.sh" if revision else "hosted_prepare.sh"
             execute("bash", SCRIPTS / prepare, trusted, workspace, hosted)
@@ -620,6 +640,9 @@ export async function releaseUiServer(owner: number) {
             configuration = (hosted / "launcher-home/config.json").read_text()
             self.assertNotIn("provider-fixture", configuration)
             config = json.loads(configuration)
+            self.assertEqual(
+                config["assignment_kind"], "revision" if revision else "fix"
+            )
             self.assertEqual(
                 config["profile"],
                 {

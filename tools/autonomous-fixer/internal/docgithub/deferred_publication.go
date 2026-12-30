@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-
-	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
 )
 
 const deferredDocumentationPrefix = "<!-- qip-docs-deferred:v1 "
@@ -19,16 +17,16 @@ func (p *publisher) deferScheduledPublication(ctx context.Context, hold *ReviewH
 	if !ok || p.attempt.RunID != first.RunID || p.attempt.Attempt < first.Attempt {
 		return fmt.Errorf("documentation hold does not match the scheduled claim")
 	}
-	signature, err := agentsignature.ReadDocumentationUsage(p.runDir)
+	signature, err := p.usage()
 	if err != nil {
-		return fmt.Errorf("read documentation run usage: %w", err)
+		return err
 	}
 	blocking, err := json.Marshal(hold.PullRequests)
 	if err != nil {
 		return err
 	}
 	body := signature.Append(fmt.Sprintf("%s\n%s%s -->\n\n%s The queue can assess current help after the pull requests close.\n\n[View the workflow run](%s)",
-		scheduleReceipt(scheduleBasis(p.plan), first), deferredDocumentationPrefix, blocking, hold.Message(p.plan.Repository), p.attempt.url(p.plan.Repository)))
+		scheduleReceipt(p.plan.ReviewBasis(), first), deferredDocumentationPrefix, blocking, hold.Message(p.plan.Repository), p.attempt.url(p.plan.Repository)))
 	if p.claim.Body == body {
 		return nil
 	}

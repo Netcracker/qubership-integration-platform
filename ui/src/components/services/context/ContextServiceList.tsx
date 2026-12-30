@@ -21,7 +21,6 @@ import { createAuditColumns } from "../../table/auditColumns.ts";
 import { tableScroll } from "../../table/tableScroll.ts";
 import { Require } from "../../../permissions/Require.tsx";
 import { EntityLabels } from "../../labels/EntityLabels.tsx";
-import { InlineEdit } from "../../InlineEdit.tsx";
 import { LabelsEdit } from "../../table/LabelsEdit.tsx";
 import { ProtectedDropdown } from "../../../permissions/ProtectedDropdown.tsx";
 import {
@@ -118,15 +117,9 @@ export const ContextServiceList: React.FC = () => {
           permissions={{ service: ["update"] }}
           fallback={<EntityLabels labels={system.labels ?? []} />}
         >
-          <InlineEdit<{ labels: string[] }>
-            values={{
-              labels:
-                system.labels?.filter((l) => !l.technical).map((l) => l.name) ??
-                [],
-            }}
-            editor={<LabelsEdit name={"labels"} />}
-            viewer={<EntityLabels labels={system.labels ?? []} />}
-            onSubmit={async ({ labels }) => {
+          <LabelsEdit
+            labels={system.labels ?? []}
+            onSave={async (labels) => {
               await handleUpdate(system.id, {
                 labels: labels.map((name) => ({ name, technical: false })),
               });
@@ -224,12 +217,8 @@ export const ContextServiceList: React.FC = () => {
   };
 
   const handleUpdate = async (id: string, changes: Partial<ContextSystem>) => {
-    try {
-      const system = await api.updateContextService(id, changes);
-      setServices((values) => values.map((s) => (s.id === id ? system : s)));
-    } catch (e) {
-      notificationService.requestFailed("Failed to update service", e);
-    }
+    const system = await api.updateContextService(id, changes);
+    setServices((values) => values.map((s) => (s.id === id ? system : s)));
   };
 
   const handleDelete = useCallback(

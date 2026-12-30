@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/agentsignature"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/doccycle"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/docfeedback"
 	"github.com/Netcracker/qubership-integration-platform/tools/autonomous-fixer/internal/docgithub"
@@ -139,6 +141,16 @@ func run(ctx context.Context, stdout io.Writer, args []string) error {
 	if f.NArg() != 0 {
 		return fmt.Errorf("unexpected positional arguments")
 	}
+	var previous *agentsignature.DocumentationUsage
+	if raw := os.Getenv("DOCS_PREVIOUS_USAGE"); raw != "" && (args[0] == "publish" || args[0] == "record-stop") {
+		previous = new(agentsignature.DocumentationUsage)
+		if err := json.Unmarshal([]byte(raw), previous); err != nil {
+			return fmt.Errorf("decode DOCS_PREVIOUS_USAGE: %w", err)
+		}
+		if err := previous.Validate(); err != nil {
+			return fmt.Errorf("invalid DOCS_PREVIOUS_USAGE: %w", err)
+		}
+	}
 	switch args[0] {
 	case "route-merge", "reconcile-merge":
 		return handleDocumentationMerge(ctx, args[0], *repo, *publisherLogin, *number, *planID, *apply)
@@ -158,7 +170,7 @@ func run(ctx context.Context, stdout io.Writer, args []string) error {
 		return recordScheduleStop(ctx, *prepared, *number, docgithub.ScheduleStop{
 			Actor: *actor, Basis: *basis, Reason: *reason,
 			PublicationFailure: docgithub.PublicationFailure(*publicationFailure), PublicationAttempt: *publicationAttempt,
-		}, *signature)
+		}, *signature, previous)
 	case "verify-pr":
 		c, e := githubRepository(*repo)
 		if e != nil {
@@ -211,7 +223,7 @@ func run(ctx context.Context, stdout io.Writer, args []string) error {
 				return e
 			}
 			return json.NewEncoder(stdout).Encode(map[string]any{
-				"base_sha": intake.Plan.BaseSHA, "resolution": true, "publication_checks": []any{},
+				"basis": intake.Plan.ReviewBasis(), "base_sha": intake.Plan.BaseSHA, "resolution": true, "publication_checks": []any{},
 			})
 		}
 		refs := []string{intake.Plan.BaseSHA}
@@ -284,6 +296,7 @@ For each supplemental PR, record its number, the relevant hunk or files, and its
 			return e
 		}
 		return json.NewEncoder(stdout).Encode(map[string]any{
+			"basis":              intake.Plan.ReviewBasis(),
 			"plan_id":            intake.Plan.ID,
 			"base_sha":           intake.Plan.BaseSHA,
 			"complete":           packet.Complete,
@@ -458,6 +471,8 @@ For each supplemental PR, record its number, the relevant hunk or files, and its
 		opts := docgithub.PublishOptions{Actor: *actor, Apply: *apply, SourcePath: *source}
 		if args[0] == "publish" {
 			opts.Attempt = workflowAttempt(plan.Repository)
+			opts.ManualRefresh = manualRefreshAllowed(plan)
+			opts.PreviousUsage = previous
 			result, e := docgithub.Publish(ctx, client, plan, *runDir, opts)
 			if e != nil {
 				if hold := docgithub.AsReviewHold(e); hold != nil && hold.Reason == docgithub.OverlappingDocsPR {
@@ -479,8 +494,12 @@ For each supplemental PR, record its number, the relevant hunk or files, and its
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if e := run(ctx, os.Stdout, os.Args[1:]); e != nil {
-		fmt.Fprintln(os.Stderr, e)
+	err := run(ctx, os.Stdout, os.Args[1:])
+	if errors.Is(err, docgithub.ErrRefreshBeforeWrite) && os.Getenv("DOCS_ALLOW_REFRESH") == "true" {
+		err = json.NewEncoder(os.Stdout).Encode(map[string]any{"status": "refresh", "claimed": false})
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }

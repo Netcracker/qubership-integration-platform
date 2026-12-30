@@ -18,7 +18,7 @@ Once the chain is created, configurations of its masking field(s) is available o
 ### View Masking Fields Table
 The table of masking fields consists of the following columns and elements:
 
-- **Field** - masking field's name, that is going to be masked. For editing, hover the cursor over the name and click on it.
+- **Field** - masking field's name, that is going to be masked. To edit a field, click its name, enter the new name, and press **`Enter`** or click outside the cell to save.
 - **Created By** - field creator's username (hidden by default for <ins>VS Code Extension</ins>).
 - **Created At** - shows date and time when a field was created (hidden by default for <ins>VS Code Extension</ins>).
 - **Modified By** - name of the user, who last modified the field (hidden by default for <ins>VS Code Extension</ins>).

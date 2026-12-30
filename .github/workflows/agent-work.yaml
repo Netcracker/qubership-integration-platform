@@ -401,7 +401,13 @@ jobs:
           mkdir -m 700 "$AGENT_HOSTED_ARTIFACT_DIR"
           cp "$RUNNER_TEMP/qip-hosted-evidence/result/report.json" "$AGENT_HOSTED_ARTIFACT_DIR/report.json"
           outcome=$(jq -er '.status' "$AGENT_HOSTED_ARTIFACT_DIR/report.json")
-          if [[ "$outcome" == author-reported-fixed ]]; then
+          if [[ "$outcome" == no-change ]]; then
+            [[ "$AUTHOR_OUTCOME" == success ]]
+            head=$(git -C "$GITHUB_WORKSPACE/candidate" rev-parse HEAD)
+            [[ "$head" == "$BASE_SHA" ]]
+            git -C "$GITHUB_WORKSPACE/candidate" -c core.fsmonitor=false status --porcelain --untracked-files=normal > "$RUNNER_TEMP/revision-status"
+            [[ ! -s "$RUNNER_TEMP/revision-status" ]]
+          elif [[ "$outcome" == author-reported-fixed ]]; then
             [[ "$AUTHOR_OUTCOME" == success ]]
             "$RUNNER_TEMP/agent-candidate" pack --workspace "$GITHUB_WORKSPACE/candidate" \
               --base "$BASE_SHA" --output "$AGENT_HOSTED_ARTIFACT_DIR/candidate.json"

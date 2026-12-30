@@ -145,7 +145,7 @@ func TestScheduledOverlapWaitsForClosureBeforeFreshAssessment(t *testing.T) {
 			client, api, other := sharedDocumentationFixture(t, plan, siblingDocumentationPR{
 				shared: true, path: "help/docs/readme.md",
 			})
-			claim := issueComment{ID: 5, User: fixer.GitHubUser{ID: 99}, Body: scheduleReceipt(scheduleBasis(plan), attempt) + "\nChecking documentation."}
+			claim := issueComment{ID: 5, User: fixer.GitHubUser{ID: 99}, Body: scheduleReceipt(plan.ReviewBasis(), attempt) + "\nChecking documentation."}
 			api.comments = []issueComment{claim}
 			for range 2 {
 				_, err := Publish(t.Context(), client, plan, run, options)

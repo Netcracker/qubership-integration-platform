@@ -108,6 +108,19 @@ func npmLockfile(path string) bool {
 	return pathpkg.Base(path) == "package-lock.json"
 }
 
+func fixerOnly(paths []string) bool {
+	for _, path := range paths {
+		if strings.HasPrefix(path, "tools/autonomous-fixer/") {
+			continue
+		}
+		if pathpkg.Dir(path) != ".github/workflows" || !strings.HasPrefix(pathpkg.Base(path), "agent-") ||
+			(pathpkg.Ext(path) != ".yaml" && pathpkg.Ext(path) != ".yml") {
+			return false
+		}
+	}
+	return len(paths) > 0
+}
+
 func compressed(path string) bool {
 	if !strings.HasPrefix(path, "help/docs/") && (strings.EqualFold(pathpkg.Ext(path), ".md") || strings.EqualFold(pathpkg.Ext(path), ".mdx")) {
 		return true
@@ -478,7 +491,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 	}
 
 	landedDiffComplete := p.Complete
-	var localLinksCapped bool
+	var localLinksCapped, sourcesCapped bool
 	var missingMappings bool
 
 	var screenMappings []DocMapping
@@ -503,12 +516,13 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 		p.SearchEvidence = append(p.SearchEvidence, "Automatic lexical retrieval is heuristic and does not prove semantic coverage.")
 		if len(retrieved.limitations) > 0 {
 			p.Complete = false
-			seenLimit := map[string]bool{}
-			for _, limitation := range retrieved.limitations {
-				if !seenLimit[limitation] {
-					p.Limitations = append(p.Limitations, limitation)
-					seenLimit[limitation] = true
-				}
+		}
+		sourcesCapped = len(retrieved.sourceLimits) > 0
+		seenLimit := map[string]bool{}
+		for _, limitation := range append(retrieved.limitations, retrieved.sourceLimits...) {
+			if !seenLimit[limitation] {
+				p.Limitations = append(p.Limitations, limitation)
+				seenLimit[limitation] = true
 			}
 		}
 		localLinksCapped = retrieved.localLinksCapped
@@ -626,7 +640,7 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 			continue
 		}
 		if len(b) > sourceRemaining {
-			p.Complete = false
+			sourcesCapped = true
 			p.Limitations = append(p.Limitations, "Source budget truncated "+source+"; increase MaxSourceBytes and rebuild.")
 		}
 		content := bounded(b, sourceRemaining)
@@ -634,14 +648,20 @@ func Build(ctx context.Context, c Config) (doctriage.Packet, BuildReport, error)
 		if content != "" {
 			p.Sources = append(p.Sources, doctriage.Document{Path: source, Content: content})
 		} else {
-			p.Complete = false
+			if len(b) == 0 {
+				p.Complete = false
+			}
 			p.Limitations = append(p.Limitations, "Selected source has no included content: "+source)
 		}
 	}
+	if sourcesCapped && (!c.AutoRetrieve || len(c.SourcePaths) > 0 || !fixerOnly(p.ChangedPaths)) {
+		p.Complete = false
+	}
+	optionalGaps := localLinksCapped || sourcesCapped
 	evidenceComplete := p.Complete && helpComplete && !uninspectedAssets
-	p.OnlyMissingMappings = evidenceComplete && missingMappings && !localLinksCapped
-	p.OnlyOptionalRetrievalGaps = evidenceComplete && localLinksCapped
-	p.Complete = p.Complete && helpComplete && !missingMappings && !localLinksCapped
+	p.OnlyMissingMappings = evidenceComplete && missingMappings && !optionalGaps
+	p.OnlyOptionalRetrievalGaps = evidenceComplete && optionalGaps
+	p.Complete = p.Complete && helpComplete && !missingMappings && !optionalGaps
 	p.PartialContext = !p.Complete && landedDiffComplete && helpComplete
 	if p.PartialContext {
 		p.HelpExcerpts = selectHelpSections(c.Issue, p.Diff, screenMappings, r.DocumentationMappings, p.Documentation)

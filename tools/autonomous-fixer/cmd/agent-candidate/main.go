@@ -69,7 +69,7 @@ func run(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		authorSummary, err := fixer.ReadHostedAuthorSummary(filepath.Join(filepath.Dir(*bundle), "report.json"), *reportDigest)
+		authorContent, err := fixer.ReadHostedAuthorContent(filepath.Join(filepath.Dir(*bundle), "report.json"), *reportDigest)
 		if err != nil {
 			return err
 		}
@@ -89,8 +89,8 @@ func run(ctx context.Context, args []string) error {
 			}
 			signature = &parsed
 		}
-		result, err := hc.Publish(ctx, api, c, hc.Options{Workspace: *workspace, Base: *base, Issue: *issue, Run: *id, Attempt: *attempt, Scope: fixer.ParseScopes(*scope), DefaultBranch: *branch, Repository: *repo, Signature: signature, AuthorSummary: authorSummary, Screenshots: func(ctx context.Context) string {
-			return screenshotSection(ctx, filepath.Dir(*bundle), os.Getenv("GITHUB_REPOSITORY_ID"), token, authorSummary)
+		result, err := hc.Publish(ctx, api, c, hc.Options{Workspace: *workspace, Base: *base, Issue: *issue, Run: *id, Attempt: *attempt, Scope: fixer.ParseScopes(*scope), DefaultBranch: *branch, Repository: *repo, Signature: signature, Author: authorContent, Screenshots: func(ctx context.Context) string {
+			return screenshotSection(ctx, filepath.Dir(*bundle), os.Getenv("GITHUB_REPOSITORY_ID"), token, authorContent.Summary)
 		}})
 		if err != nil {
 			return err

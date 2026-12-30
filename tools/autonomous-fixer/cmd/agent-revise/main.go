@@ -172,7 +172,7 @@ func publish(ctx context.Context, c *hostedrevision.Controller, a hostedrevision
 	if !a.MatchesCheckpoint(sealed.Checkpoint) {
 		return fmt.Errorf("the worker artifact differs from the authorized revision")
 	}
-	result := hostedrevision.Result{Status: sealed.Outcome, Signature: sealed.Signature}
+	result := hostedrevision.Result{Status: sealed.Outcome, Signature: sealed.Signature, Summary: sealed.Summary}
 	if sealed.Outcome != "author-reported-fixed" {
 		if _, err = c.CheckHead(ctx, a, ""); err == nil {
 			_, err = c.Verify(ctx, a)
