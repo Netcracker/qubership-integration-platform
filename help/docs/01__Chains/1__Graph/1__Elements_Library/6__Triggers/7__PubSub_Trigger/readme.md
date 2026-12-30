@@ -7,6 +7,9 @@
 
 > ℹ️ According to **Apache Camel** framework, when chain is triggered, system creates **Exchange Object**, that handles input data following the logic, described in respective article: [Apache Camel Context Concept](../../../../../00__Overview/1__Apache_Camel_Context_Concept/readme.md).
 
+### Streaming subscriber recovery
+
+When a deployed Pub/Sub trigger's streaming subscriber fails, the engine waits 10 seconds before trying to create it again. If you recreate a deleted subscription, a later successful attempt resumes message consumption without redeploying the chain. Stopping the chain interrupts the wait.
 
 ## User Interface
 
