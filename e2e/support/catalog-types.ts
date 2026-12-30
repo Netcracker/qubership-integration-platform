@@ -256,6 +256,7 @@ export interface SnapshotView extends Named {
 }
 
 export interface DeploymentView {
+  domainType?: DomainType;
   id: string;
   chainId: string;
   snapshotId: string;

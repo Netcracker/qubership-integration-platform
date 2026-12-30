@@ -101,6 +101,8 @@ export function createHeaderCache(now: () => number = Date.now) {
 
 const headersFromCache = createHeaderCache();
 
+export class ApiAuthorizationError extends Error {}
+
 export async function externalHeaders(file: string, service: ServiceRole, baseURL: string): Promise<Record<string, string>> {
   const stage = authPhase();
   const run = externalSettings()!.run;
@@ -118,7 +120,7 @@ export async function externalHeaders(file: string, service: ServiceRole, baseUR
     }
     return Object.fromEntries(headers);
   } catch {
-    throw new Error(`API authorization failed for ${service} during ${stage}. Check the auth module and credentials.`);
+    throw new ApiAuthorizationError(`API authorization failed for ${service} during ${stage}. Check the auth module and credentials.`);
   }
 }
 
@@ -170,6 +172,6 @@ export async function uiLogin(
 
 export function assertExternalAuthorized(status: number, service: ServiceRole): void {
   if (externalSettings() && (status === 401 || status === 403)) {
-    throw new Error(`API authorization failed for ${service} during ${authPhase()} (HTTP ${status}).`);
+    throw new ApiAuthorizationError(`API authorization failed for ${service} during ${authPhase()} (HTTP ${status}).`);
   }
 }

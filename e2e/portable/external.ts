@@ -10,6 +10,7 @@ import type { Target } from "../env/target.js";
 import type { SuiteExtension } from "../env/suite-extension.js";
 import type { ExternalTest } from "../env/external-env.js";
 import { ensureRunToken, generateRunToken } from "../support/run-token.js";
+import { validateTemporary } from "../support/test-deployment.js";
 import { packageBuild, prepareExternalFiles } from "./package-layout.js";
 
 export type { ApiAuthContext, ApiCredentials, ExternalAuth, UiAuthContext } from "../env/external-auth.js";
@@ -79,6 +80,7 @@ export async function createExternalSuiteConfig(options: ExternalSuiteOptions): 
       if (!services[role]) throw new Error(`The "${suite}" suite requires services["${role}"].`);
     }
   }
+  if (options.deployment) validateTemporary(options.deployment);
   const ui = options.ui === undefined ? undefined : httpBase(options.ui, "ui");
   const proxy = options.proxy === undefined ? undefined : httpBase(options.proxy, "proxy");
   if (suites.includes("health") && Object.keys(services).length === 0) {
@@ -86,11 +88,14 @@ export async function createExternalSuiteConfig(options: ExternalSuiteOptions): 
   }
   if (suites.includes("ui") && !ui) throw new Error('The "ui" suite requires ui.');
   if (ui && new URL(ui).pathname !== "/") throw new Error("Set ui to the origin that serves the application.");
-  if (suites.some((suite) => ["runtime", "brokers", "infrastructure"].includes(suite)) && !options.deployment?.domain.trim()) {
+  if (suites.some((suite) => ["runtime", "brokers", "infrastructure"].includes(suite)) && !options.deployment?.domain?.trim()) {
     throw new Error("The runtime, brokers, and infrastructure suites require deployment.domain.");
   }
   if (suites.includes("brokers") && !options.brokers?.kafka && !options.brokers?.rabbitmq) {
     throw new Error('The "brokers" suite requires brokers.kafka or brokers.rabbitmq.');
+  }
+  if (options.deployment?.temporary && suites.includes("runtime") && suites.includes("brokers")) {
+    throw new Error('The "runtime" and "brokers" suites cannot share a temporary micro domain. Run them separately with distinct domain names.');
   }
   const { kafka, rabbitmq, pubsub, sftp } = options.brokers ?? {};
   const pubsubHost = pubsub && httpBase(pubsub.host, "brokers.pubsub.host");
@@ -213,7 +218,8 @@ export async function createExternalSuiteConfig(options: ExternalSuiteOptions): 
         testMatch: groups[name].files,
         ...(name === "health" ? { metadata: { stack: false } } : {}),
         fullyParallel: name !== "infrastructure",
-        ...(name === "infrastructure" ? { workers: 1 } : {}),
+        ...(name === "infrastructure" || (options.deployment?.domainType === "MICRO" && (name === "runtime" || name === "brokers"))
+          ? { workers: 1 } : {}),
         ...(name === "testing-service" && !proxy ? { grepInvert: /@infra/ } : {}),
         use: {
           baseURL: services["runtime-catalog"] && `${services["runtime-catalog"]}/`,

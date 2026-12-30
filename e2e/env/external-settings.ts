@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { SASLOptions } from "kafkajs";
+import type { TestDeployment } from "../support/test-deployment.js";
 import type { ServiceRole } from "./index.ts";
 
 export interface ExternalBrokers {
@@ -22,7 +23,7 @@ export interface ExternalSettings {
   auth?: string;
   infrastructure?: string;
   brokers?: ExternalBrokers;
-  deployment?: { domain: string; domainType?: "CLASSIC" | "MICRO" };
+  deployment?: TestDeployment;
   routePrefix: string;
   run: string;
   stateDir: string;

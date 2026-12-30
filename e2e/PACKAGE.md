@@ -81,6 +81,51 @@ test data. The suite creates its own folders, chains, mocks, sessions, and broke
 needed. Each run writes artifacts to `.qip-e2e/runs/<run-id>/`. If a run is interrupted or cleanup
 fails, the `owned/` records name resources to inspect and remove. Add `.qip-e2e/` to your ignore file.
 
+### Run the HTTP echo checks on a micro domain
+
+Check that Runtime Catalog removes stale runtime entries when the last engine leaves.
+After you remove the last domain on a test installation, `GET /v1/catalog/runtime-deployments`
+must stop listing its chains. Both temporary domain examples rely on this behavior.
+
+Select `suites: ["runtime"]` and set `deployment.domainType` to `"MICRO"`. Set `services.engine`
+to the URL the runner can reach for that domain. For example, a runner in another namespace
+can use the following configuration if the cluster permits direct access to the engine.
+
+```ts
+import { randomUUID } from "node:crypto";
+import { createExternalSuiteConfig } from "@netcracker/qip-e2e/external";
+
+const domain = process.env.QIP_TEST_DOMAIN ??= `e2e-${randomUUID().slice(0, 12)}`;
+export default await createExternalSuiteConfig({
+  suites: ["runtime"],
+  services: {
+    "runtime-catalog": process.env.CATALOG_URL,
+    "sessions-management": process.env.SESSIONS_URL,
+    engine: `http://cip-engine-${domain}-v1.integration.svc.cluster.local:8080`,
+  },
+  deployment: { domain, domainType: "MICRO", temporary: true },
+});
+```
+
+Replace `integration` and the Service naming pattern with those of your deployment.
+Reserve a unique domain name for each run. Use at most 63 characters, start with a lowercase
+letter and use only lowercase letters, digits and internal hyphens. The catalog must preserve
+the name in its Kubernetes labels. With `temporary: true`, the suite rejects an existing
+domain before deployment and deletes the entire domain during cleanup. Never share that name
+with another run. Run `runtime` and `brokers` separately with distinct temporary domains.
+The package rejects a configuration that assigns both suites the same temporary domain.
+
+For an existing micro domain, omit `temporary` or set it to `false`. The suite checks that the
+domain exists before deployment. Cleanup removes the test deployment by ID and keeps the domain.
+Deploying or removing a chain can restart its pod. Use a boolean for `temporary`. Convert CI
+environment values to booleans before passing them to the suite.
+
+If the catalog loses the deployment reply, the runner looks up the snapshot in the target
+domain. After a lost connection or a gateway error, it waits for the deployment to appear
+in the runtime view. It never repeats the POST. If it cannot confirm the deployment or its removal, inspect
+the chain ID, snapshot ID, domain and ownership mode in the run's `owned/deployment-*.json`
+before removing any resources.
+
 ## Run the reference projects on an existing deployment
 
 Leave `suites` unset. Use a dedicated test deployment with the expected topology for
@@ -275,7 +320,10 @@ Use `catalog`, `engine`, `sessions`, and `testingService` with their correspondi
 `services` entries. The `folder` fixture creates an owned folder only when a test requests it. For a browser
 project, set `ui` and import `loadExternalUiFixtures` to use the configured UI login and page guard.
 Supply the Catalog URL for projects that request the `catalog` or `folder` fixture.
-The root export supports standalone fixtures configured through `use.qip`. Import case
+The root export supports standalone fixtures configured through `use.qip`. When
+`use.qip.deployment.temporary` is true, run with `--workers=1` so that only one worker
+owns the domain. The root fixture keeps unresolved deployments under
+`.qip-e2e/runs/<run>/owned/` in the working directory. Import case
 registrations from `@netcracker/qip-e2e/suites` and page objects from `@netcracker/qip-e2e/pages`.
 
 ## Run the full suite

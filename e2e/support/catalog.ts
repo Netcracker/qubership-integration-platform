@@ -161,13 +161,22 @@ export interface RequestTimeout {
   timeout?: number;
 }
 
+export class HttpResponseError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 /** Throws naming the call and the start of the answer. The engine client throws the same way. */
 export async function fail(
   response: APIResponse, method: string, url: string, service: ServiceRole = "runtime-catalog",
 ): Promise<never> {
   assertExternalAuthorized(response.status(), service);
   const body = await response.text().catch(() => "<unreadable>");
-  throw new Error(`${method} ${url} answered ${response.status()}: ${body.slice(0, 800)}`);
+  throw new HttpResponseError(response.status(), `${method} ${url} answered ${response.status()}: ${body.slice(0, 800)}`);
 }
 
 export class Catalog {

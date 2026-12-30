@@ -10,12 +10,13 @@ export interface OwnedResource {
   id: string;
 }
 
-export function recordResource(resource: OwnedResource): string | undefined {
+export function recordResource(resource: OwnedResource, fallbackRun?: string): string | undefined {
   const settings = externalSettings();
-  if (!settings) return;
-  mkdirSync(settings.stateDir, { recursive: true });
-  const journal = path.join(settings.stateDir, `${resource.kind}-${randomUUID()}.json`);
-  writeStateFile(journal, { run: settings.run, ...resource });
+  if (!settings && !fallbackRun) return;
+  const stateDir = settings?.stateDir ?? path.resolve(".qip-e2e", "runs", fallbackRun!, "owned");
+  mkdirSync(stateDir, { recursive: true });
+  const journal = path.join(stateDir, `${resource.kind}-${randomUUID()}.json`);
+  writeStateFile(journal, { run: settings?.run ?? fallbackRun, ...resource });
   return journal;
 }
 
