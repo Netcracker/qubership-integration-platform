@@ -44,7 +44,7 @@ The following controls are available above the table:
   - ![Filter](img/filter.svg) - opens the **Filter** dialog. You can filter instructions by **Id**, **Action**, **Overridden By**, **Labels**, and **Modified At**.
   - ![Column settings](img/setting.svg) - opens a pop-up with table properties that allows you to adjust the visibility and sequence of columns except **Id**.
   - ![Export](img/cloud-download.svg) - downloads the full list of import instructions.
-  - ![Upload](img/cloud-upload.svg) - opens the **Upload Instructions (yaml, yml)** dialog to upload import instructions.
+  - ![Upload](img/cloud-upload.svg) - opens the **Upload Instructions (YAML, YML)** dialog to upload import instructions.
   - ![Delete](img/delete.svg) - deletes the import instructions selected with checkboxes.
   - **Add Instruction** - opens the **Add Instruction** dialog to create an import instruction manually.
 
@@ -68,7 +68,7 @@ You can edit the **Action** and **Overridden By** values in the table. Point at 
 To delete import instructions, select the rows in the table with checkboxes and click ![Delete](img/delete.svg) on the tool panel. Confirm the deletion in the dialog. The delete button is inactive while no rows are selected.
 
 ### Upload Import Instructions
-To upload import instructions, click ![Upload](img/cloud-upload.svg) on the tool panel. In the **Upload Instructions (yaml, yml)** dialog, drag a **YAML** file to the drop area or click the drop area to select it, then click **Upload**. Only `.yaml` and `.yml` files are accepted.
+To upload import instructions, click ![Upload](img/cloud-upload.svg) on the tool panel. In the **Upload Instructions (YAML, YML)** dialog, drag a **YAML** file to the drop area or click the drop area to select it, then click **Upload**. Only `.yaml` and `.yml` files are accepted.
 
 YAML file sample:
 
