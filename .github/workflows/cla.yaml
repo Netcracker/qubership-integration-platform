@@ -14,7 +14,7 @@ jobs:
     if: github.event.pull_request.draft == false
     permissions:
       actions: write
-      contents: write
+      contents: read
       pull-requests: write
       statuses: write
     runs-on: ubuntu-latest
