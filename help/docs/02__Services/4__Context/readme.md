@@ -23,7 +23,7 @@ Context Services are being used as a temporary storage of chain contexts. Chain 
 Table with **Context** services is accessible by navigating to **Services** → **Context** tab. Next columns and elements are available for the table:
 
 - **Name** - clickable name of the service or specification group. When clicked, system navigates to respective entity.
-- **Labels** - list of colored labels of the service, specification group or specification, unique within particular entity of each type.
+- **Labels** - list of labels shown as tags of the service, unique within the service. Click the cell to add or remove **custom** labels. Press **`Enter`** or click outside the cell to save. **Technical** labels cannot be updated manually.
 - **Used By** - shows chains that use the service.
 - **Created At** - datetime of entity creation (hidden by default).
 - **Created By** - shows the user, who created an entity (hidden by default).
@@ -53,7 +53,7 @@ Any context service created using VS Code Extension appears under "Services" fol
 Parameters tab contains the following information:
 - **Name** - mandatory service name.
 - **Description** - description of service.
-- **Labels** - list of colored labels of the service, specification group or specification, unique within particular entity of each type.
+- **Labels** - list of labels shown as tags of the service, specification group or specification, unique within particular entity of each type.
 
 For <ins>Web UI</ins> there is some additional information:
 
