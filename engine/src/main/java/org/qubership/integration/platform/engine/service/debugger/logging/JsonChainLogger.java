@@ -116,11 +116,13 @@ public class JsonChainLogger extends AbstractChainLogger {
     }
 
     private void enrichWithErrorCode(LogstashMarker markers, Exception exception) {
-        getErrorCode(exception).ifPresent(code -> markers.and(append("error_code", code.getFormattedCode())));
+        getErrorCode(exception).ifPresent(code -> enrichWithErrorCode(markers, code));
     }
 
     private void enrichWithErrorCode(LogstashMarker markers, ErrorCode errorCode) {
-        markers.and(append("error_code", errorCode.getFormattedCode()));
+        if (errorCode != null) {
+            markers.and(append("error_code", errorCode.getFormattedCode()));
+        }
     }
 
     private void enrichWithExternalServiceMarkers(LogstashMarker markers, String externalServiceEnvName,

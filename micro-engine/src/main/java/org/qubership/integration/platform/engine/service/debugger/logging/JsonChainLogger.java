@@ -125,11 +125,13 @@ public class JsonChainLogger extends AbstractChainLogger {
     }
 
     private void enrichWithErrorCode(List<StructuredArgument> args, Exception exception) {
-        getErrorCode(exception).ifPresent(code -> args.add(kv("error_code", code.getFormattedCode())));
+        getErrorCode(exception).ifPresent(code -> enrichWithErrorCode(args, code));
     }
 
     private void enrichWithErrorCode(List<StructuredArgument> args, ErrorCode errorCode) {
-        args.add(kv("error_code", errorCode.getFormattedCode()));
+        if (errorCode != null) {
+            args.add(kv("error_code", errorCode.getFormattedCode()));
+        }
     }
 
     private void enrichWithExternalServiceMarkers(List<StructuredArgument> args, String externalServiceEnvName,
