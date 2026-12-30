@@ -581,7 +581,12 @@ class WeeklyReportTest(unittest.TestCase):
             "html_url": f"{api.url}/actions/runs/91",
             "conclusion": "failure",
         }
-        preview = dict(failed, id=92, display_title="QIP autonomous fixer report preview")
+        preview = dict(
+            failed,
+            id=92,
+            display_title="QIP autonomous fixer report preview",
+            html_url=f"{api.url}/actions/runs/92",
+        )
         job = {
             "name": "weekly-report / report",
             "run_attempt": 1,
@@ -608,8 +613,9 @@ class WeeklyReportTest(unittest.TestCase):
         ):
             report, email = render(api, start, end, collect(api, start, end))
         self.assertIn("agent-weekly-report.yaml) | 1 | 0 | 0 | 1 | 0 | 1.0 |", report)
-        self.assertIn(failed["html_url"], report)
-        self.assertIn(failed["html_url"], email)
+        for output in (report, email):
+            self.assertIn(failed["html_url"], output)
+            self.assertNotIn(preview["html_url"], output)
 
     def test_active_runs_include_manual_docs_and_link_every_failure(self):
         api = Mock(spec=GitHub)
