@@ -38,18 +38,23 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 import static java.util.Objects.nonNull;
 
 public class CustomGooglePubSubConsumer extends DefaultConsumer {
+
+    private static final long RECONNECT_DELAY_MILLIS = 10_000;
 
     private final Logger localLog;
 
     private final GooglePubsubEndpoint endpoint;
     private final Processor processor;
     private ExecutorService executor;
+    private CountDownLatch stopSignal = new CountDownLatch(1);
     private final List<Subscriber> subscribers;
     private final Set<ApiFuture<PullResponse>> pendingSynchronousPullResponses;
 
@@ -72,6 +77,7 @@ public class CustomGooglePubSubConsumer extends DefaultConsumer {
     protected void doStart() throws Exception {
         super.doStart();
         localLog.info("Starting Google PubSub consumer for {}/{}", endpoint.getProjectId(), endpoint.getDestinationName());
+        stopSignal = new CountDownLatch(1);
         executor = endpoint.createExecutor(this);
         for (int i = 0; i < endpoint.getConcurrentConsumers(); i++) {
             executor.submit(new SubscriberWrapper());
@@ -81,6 +87,7 @@ public class CustomGooglePubSubConsumer extends DefaultConsumer {
     @Override
     protected void doStop() throws Exception {
         super.doStop();
+        stopSignal.countDown();
         localLog.info("Stopping Google PubSub consumer for {}/{}", endpoint.getProjectId(), endpoint.getDestinationName());
 
         synchronized (subscribers) {
@@ -118,6 +125,7 @@ public class CustomGooglePubSubConsumer extends DefaultConsumer {
     private class SubscriberWrapper implements Runnable {
 
         private final String subscriptionName;
+        private final CountDownLatch stopRequested = stopSignal;
 
         SubscriberWrapper() {
             subscriptionName = ProjectSubscriptionName.format(endpoint.getProjectId(), endpoint.getDestinationName());
@@ -145,11 +153,12 @@ public class CustomGooglePubSubConsumer extends DefaultConsumer {
             }
         }
 
-        private void asynchronousPull(String subscriptionName) throws IOException {
+        private void asynchronousPull(String subscriptionName) throws IOException, InterruptedException {
             while (isRunAllowed() && !isSuspendingOrSuspended()) {
                 MessageReceiver messageReceiver = new CustomCamelMessageReceiver(CustomGooglePubSubConsumer.this, endpoint, processor);
 
                 Subscriber subscriber = null;
+                boolean failed = false;
                 try {
                     subscriber = endpoint.getComponent().getSubscriber(subscriptionName, messageReceiver, endpoint);
                     synchronized (subscribers) {
@@ -162,13 +171,18 @@ public class CustomGooglePubSubConsumer extends DefaultConsumer {
                     subscriber.awaitRunning();
                     subscriber.awaitTerminated();
                 } catch (Exception e) {
-                    localLog.error("Failure getting messages from PubSub", e);
+                    failed = true;
+                    localLog.error("Failure getting messages from PubSub subscription {}. Retrying in {} ms.",
+                            subscriptionName, RECONNECT_DELAY_MILLIS, e);
                 } finally {
                     localLog.debug("Stopping async subscriber {}", subscriptionName);
                     if (nonNull(subscriber)) {
                         subscriber.stopAsync();
                         subscribers.remove(subscriber);
                     }
+                }
+                if (failed && stopRequested.await(RECONNECT_DELAY_MILLIS, TimeUnit.MILLISECONDS)) {
+                    return;
                 }
             }
         }

@@ -43,17 +43,22 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -129,6 +134,69 @@ class CustomGooglePubSubConsumerTest {
         }
 
         verify(executor).shutdownNow();
+    }
+
+    @Test
+    void shouldNotFailWhenStoppedBeforeStart() throws Exception {
+        try (DefaultCamelContext context = new DefaultCamelContext()) {
+            CustomGooglePubSubComponent component = new CustomGooglePubSubComponent();
+            component.setCamelContext(context);
+            CustomGooglePubSubEndpoint endpoint = new CustomGooglePubSubEndpoint(
+                    "google-pubsub:project-id:subscription-name", component);
+            CustomGooglePubSubConsumer consumer = new CustomGooglePubSubConsumer(endpoint, mock(Processor.class));
+
+            assertDoesNotThrow(consumer::stop);
+        }
+    }
+
+    @Test
+    void shouldWaitBeforeRecreatingSubscriberWhenSubscriberFails() throws Exception {
+        try (FailingSubscriberRun run = new FailingSubscriberRun()) {
+            run.start();
+            run.awaitAttempt();
+
+            assertFalse(run.attempted.tryAcquire(1, TimeUnit.SECONDS), "Consumer did not wait before retrying.");
+            run.awaitAttempt();
+        }
+    }
+
+    @Test
+    void shouldEndWorkerWithoutWaitingOutDelayWhenConsumerStops() throws Exception {
+        try (FailingSubscriberRun run = new FailingSubscriberRun()) {
+            Future<?> running = run.start();
+            run.awaitAttempt();
+            run.consumer.stop();
+
+            running.get(500, TimeUnit.MILLISECONDS);
+            assertEquals(1, run.attempts.get());
+        }
+    }
+
+    @Test
+    void shouldNotRecreateSubscriberWhenConsumerSuspendsDuringDelay() throws Exception {
+        try (FailingSubscriberRun run = new FailingSubscriberRun()) {
+            Future<?> running = run.start();
+            run.awaitAttempt();
+            run.consumer.suspend();
+
+            running.get(15, TimeUnit.SECONDS);
+            assertEquals(1, run.attempts.get());
+        }
+    }
+
+    @Test
+    void shouldKeepRetryingWhenConsumerRestartsAfterStop() throws Exception {
+        try (FailingSubscriberRun run = new FailingSubscriberRun()) {
+            Future<?> running = run.start();
+            run.awaitAttempt();
+            run.consumer.stop();
+            running.get(5, TimeUnit.SECONDS);
+
+            Future<?> restarted = run.start();
+            run.awaitAttempt();
+
+            assertThrows(TimeoutException.class, () -> restarted.get(1, TimeUnit.SECONDS));
+        }
     }
 
     @Test
@@ -320,6 +388,55 @@ class CustomGooglePubSubConsumerTest {
         return ReceivedMessage.newBuilder().setAckId(ackId).setMessage(PubsubMessage.newBuilder()
                 .setMessageId(id).setData(ByteString.copyFrom(body)).putAttributes("source", id)
                 .setPublishTime(Timestamp.newBuilder().setSeconds(123))).build();
+    }
+
+    private static final class FailingSubscriberRun implements AutoCloseable {
+        private final DefaultCamelContext context = new DefaultCamelContext();
+        private final CustomGooglePubSubComponent component = spy(new CustomGooglePubSubComponent());
+        private final CustomGooglePubSubEndpoint endpoint;
+        private final CustomGooglePubSubConsumer consumer;
+        private final ExecutorService executor = mock(ExecutorService.class);
+        private final ExecutorService worker = Executors.newSingleThreadExecutor();
+        private final AtomicInteger attempts = new AtomicInteger();
+        private final Semaphore attempted = new Semaphore(0);
+
+        private FailingSubscriberRun() throws Exception {
+            component.setCamelContext(context);
+            endpoint = spy(new CustomGooglePubSubEndpoint("google-pubsub:project-id:subscription-name", component));
+            endpoint.setProjectId("project-id");
+            endpoint.setDestinationName("subscription-name");
+            endpoint.setConcurrentConsumers(1);
+            consumer = new CustomGooglePubSubConsumer(endpoint, mock(Processor.class));
+            doReturn(executor).when(endpoint).createExecutor(consumer);
+            doAnswer(invocation -> {
+                attempts.incrementAndGet();
+                attempted.release();
+                throw new IOException("Subscriber creation failed");
+            }).when(component).getSubscriber(anyString(), any(), eq(endpoint));
+        }
+
+        private Future<?> start() {
+            consumer.start();
+            ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
+            verify(executor, atLeastOnce()).submit(task.capture());
+            doReturn(null).when(endpoint).getCamelContext();
+            return worker.submit(task.getValue());
+        }
+
+        private void awaitAttempt() throws InterruptedException {
+            assertTrue(attempted.tryAcquire(15, TimeUnit.SECONDS), "Consumer did not create a subscriber.");
+        }
+
+        @Override
+        public void close() throws Exception {
+            try {
+                consumer.stop();
+            } finally {
+                worker.shutdownNow();
+                assertTrue(worker.awaitTermination(5, TimeUnit.SECONDS), "Test worker did not stop.");
+                context.close();
+            }
+        }
     }
 
     private static final class SynchronousConsumerRun implements AutoCloseable {

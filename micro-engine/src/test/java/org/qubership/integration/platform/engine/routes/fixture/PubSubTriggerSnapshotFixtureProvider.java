@@ -281,7 +281,7 @@ class PubSubTriggerSnapshotFixtureProvider implements SnapshotFixtureProvider {
             if ("recreate-after-failures".equals(control.get("subscriptionAction"))) {
                 long created = retention.createdCount();
                 broker.deleteSubscription();
-                await(() -> retention.createdCount() >= created + 5, "failed Subscriber recreation");
+                await(() -> retention.createdCount() >= created + 1, "failed Subscriber recreation");
                 broker.createSubscription();
             }
             String action = (String) control.get("consumerAction");
@@ -406,7 +406,7 @@ class PubSubTriggerSnapshotFixtureProvider implements SnapshotFixtureProvider {
             int maxConnections = ((Number) (controls.containsKey("maxConnectionGrowth") ? controls.get("maxConnectionGrowth") : 2)).intValue();
             int maxThreads = ((Number) (controls.containsKey("maxThreadGrowth") ? controls.get("maxThreadGrowth") : 12)).intValue();
             if (missingSubscription) {
-                await(() -> retention.createdCount() >= 5, "repeated terminal subscriber failures");
+                await(() -> retention.createdCount() >= 2, "Subscriber recreation after a terminal failure");
             } else if (!unavailable) {
                 await(() -> broker.statistics().activeStreams() > 0, "an active idle subscriber stream");
             }
