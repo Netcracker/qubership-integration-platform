@@ -52,6 +52,7 @@ import org.w3c.dom.Node;
 import org.xmlunit.builder.Input;
 import org.xmlunit.matchers.CompareMatcher;
 import org.xmlunit.xpath.JAXPXPathEngine;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
@@ -547,6 +548,7 @@ public class TemplateServiceTest {
                         httpMethodRestrict: POST
                         validationSchema:
                           type: object
+                          description: A & B < C
                           properties:
                             nullableField:
                               const: null
@@ -570,6 +572,7 @@ public class TemplateServiceTest {
                             label: OrderCreated
                             schema:
                               type: object
+                              description: A & B < C
                               properties:
                                 orderId:
                                   type: string
@@ -577,6 +580,7 @@ public class TemplateServiceTest {
                             label: OrderUpdated
                             schema:
                               type: object
+                              description: D & E < F
                               properties:
                                 updated:
                                   type: boolean
@@ -602,15 +606,12 @@ public class TemplateServiceTest {
                             type: responseValidation
                             schema:
                               type: object
+                              description: before ]]> after
                               properties:
                                 status:
                                   type: string
                 """;
-        ChainExternalEntity externalChain = yamlMapper.readValue(chainYaml, ChainExternalEntity.class);
-        ChainModelMapper modelMapper = new ChainModelMapper(
-                new ElementDescriptorHelper(libraryElementsService),
-                new ChainElementPropertiesSubstitutor(new ObjectMapper()));
-        ImportChain chain = modelMapper.map(externalChain, null);
+        ImportChain chain = mapImportedChain(chainYaml);
         Map<String, Element> byId = chain.getElements().stream()
                 .collect(Collectors.toMap(Element::getId, element -> element));
 
@@ -628,19 +629,149 @@ public class TemplateServiceTest {
 
         assertAll(
                 () -> assertEquals(
-                        "{\"type\":\"object\",\"properties\":{\"nullableField\":{\"const\":null}}}",
+                        "{\"type\":\"object\",\"description\":\"A & B < C\","
+                                + "\"properties\":{\"nullableField\":{\"const\":null}}}",
                         httpConstant,
                         "http-trigger compiled validationSchema"),
                 () -> assertEquals(
                         "{\"$schema\":\"http://json-schema.org/draft-07/schema#\","
-                                + "\"oneOf\":[{\"type\":\"object\",\"properties\":{\"orderId\":{\"type\":\"string\"}}},"
-                                + "{\"type\":\"object\",\"properties\":{\"updated\":{\"type\":\"boolean\"}}}]}",
+                                + "\"oneOf\":[{\"type\":\"object\",\"description\":\"A & B < C\","
+                                + "\"properties\":{\"orderId\":{\"type\":\"string\"}}},"
+                                + "{\"type\":\"object\",\"description\":\"D & E < F\","
+                                + "\"properties\":{\"updated\":{\"type\":\"boolean\"}}}]}",
                         asyncConstant,
                         "async-api-trigger compiled oneOf validationSchema"),
                 () -> assertEquals(
-                        "{\"type\":\"object\",\"properties\":{\"status\":{\"type\":\"string\"}}}",
+                        "{\"type\":\"object\",\"description\":\"before ]]> after\","
+                                + "\"properties\":{\"status\":{\"type\":\"string\"}}}",
                         serviceCallConstant,
                         "service-call compiled validationSchema"));
+    }
+
+    @DisplayName("Imported single-schema AsyncAPI validation compiles to valid JSON in Camel XML")
+    @Test
+    void shouldCompileImportedSingleInlineAsyncApiSchemaToValidJson() throws IOException {
+        String chainYaml = """
+                id: chain-inline-async-single
+                name: Inline AsyncAPI schema
+                content:
+                  elements:
+                    - id: at-single-1
+                      name: AsyncAPI Trigger
+                      type: async-api-trigger
+                      serviceEnvironment:
+                        id: env-async-single
+                        name: Kafka
+                        address: kafka:9092
+                        systemId: sys-async-single
+                      properties:
+                        integrationSystemId: sys-async-single
+                        integrationOperationProtocolType: kafka
+                        integrationOperationPath: orders.created
+                        integrationOperationMethod: subscribe
+                        integrationOperationAsyncProperties:
+                          groupId: qip
+                        after:
+                          - code: OrderCreated
+                            label: OrderCreated
+                            schema:
+                              type: object
+                              description: A & B < C
+                """;
+        ImportChain chain = mapImportedChain(chainYaml);
+        Element trigger = chain.getElements().stream()
+                .filter(element -> "at-single-1".equals(element.getId()))
+                .findFirst()
+                .orElseThrow();
+
+        String xml = wrap(templateService.applyTemplate(trigger));
+        String compiledSchema = new JAXPXPathEngine().evaluate(
+                "//setProperty[@name='internalProperty_asyncValidationSchema']/constant",
+                Input.fromString(xml).build());
+        JsonNode expectedSchema = new ObjectMapper().readTree(
+                "{\"type\":\"object\",\"description\":\"A & B < C\"}");
+
+        assertEquals(expectedSchema, new ObjectMapper().readTree(compiledSchema));
+    }
+
+    private static Stream<Arguments> asyncApiValidationSchemaTestData() {
+        String schemaWithXmlCharacters = "{\"type\":\"string\",\"description\":\"A & B < C\"}";
+        String secondSchemaWithXmlCharacters = "{\"type\":\"object\",\"description\":\"D & E < F\"}";
+        String schemaWithEntityText = "{\"type\":\"string\",\"description\":\"A &amp; B\"}";
+        return Stream.of(
+                Arguments.of("kafka", List.of(schemaWithXmlCharacters), List.of("A & B < C")),
+                Arguments.of("amqp", List.of(schemaWithXmlCharacters), List.of("A & B < C")),
+                Arguments.of("kafka", List.of(schemaWithXmlCharacters, secondSchemaWithXmlCharacters),
+                        List.of("A & B < C", "D & E < F")),
+                Arguments.of("amqp", List.of(schemaWithXmlCharacters, secondSchemaWithXmlCharacters),
+                        List.of("A & B < C", "D & E < F")),
+                Arguments.of("kafka", List.of(schemaWithEntityText), List.of("A &amp; B"))
+        );
+    }
+
+    @ParameterizedTest
+    @MethodSource("asyncApiValidationSchemaTestData")
+    void preservesXmlCharactersInAsyncApiValidationSchemas(
+            String protocol,
+            List<String> schemas,
+            List<String> descriptions
+    ) throws IOException {
+        Element element = readRootElement("/testData/input/builder/templates/async_api_trigger.yml");
+        element.getProperties().put("integrationOperationProtocolType", protocol);
+        element.getProperties().put("after", schemas.stream()
+                .map(schema -> Map.of("schema", schema))
+                .toList());
+
+        String xml = wrap(templateService.applyTemplate(element));
+        String compiledSchema = new JAXPXPathEngine().evaluate(
+                "//setProperty[@name='internalProperty_asyncValidationSchema']/constant",
+                Input.fromString(xml).build());
+        JsonNode schemaNode = new ObjectMapper().readTree(compiledSchema);
+        List<String> actualDescriptions = new ArrayList<>();
+        if (schemas.size() == 1) {
+            actualDescriptions.add(schemaNode.path("description").asText());
+        } else {
+            for (JsonNode schema : schemaNode.path("oneOf")) {
+                actualDescriptions.add(schema.path("description").asText());
+            }
+        }
+
+        assertEquals(descriptions, actualDescriptions);
+    }
+
+    @Test
+    void preservesCdataTerminatorInServiceCallValidationSchema() throws IOException {
+        Element element = readRootElement(
+                "/testData/input/builder/templates/service_call_validation_without_handler.yml");
+        element.getProperties().put("afterValidation", List.of(Map.of(
+                "id", "200-application/json",
+                "code", "200",
+                "label", "200-application/json",
+                "contentType", "application/json",
+                "type", "responseValidation",
+                "schema", "{\"type\":\"string\",\"description\":\"before ]]> between ]]> after\"}"
+        )));
+
+        String xml = wrap(templateService.applyTemplate(element));
+        String compiledSchema = new JAXPXPathEngine().evaluate(
+                "//setProperty[@name='internalProperty_validationSchema']/constant",
+                Input.fromString(xml).build()).trim();
+
+        assertEquals("before ]]> between ]]> after", new ObjectMapper().readTree(compiledSchema)
+                .path("description").asText());
+    }
+
+    @Test
+    void preservesCdataTerminatorInLegacyMapperMapping() throws IOException {
+        Element element = readRootElement("/testData/input/builder/templates/mapper_cdata.yml");
+
+        String xml = wrap(templateService.applyTemplate(element));
+        String compiledMapping = new JAXPXPathEngine().evaluate(
+                "//setProperty[@name='internalProperty_mappingConfig']/constant",
+                Input.fromString(xml).build()).trim();
+
+        assertEquals("before ]]> between ]]> after", new ObjectMapper().readTree(compiledMapping)
+                .path("description").asText());
     }
 
     private Element readRootElement(String inputPath) throws IOException {
@@ -652,6 +783,14 @@ public class TemplateServiceTest {
                 .filter(element -> element.getParent().isEmpty())
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Incorrect test data"));
+    }
+
+    private ImportChain mapImportedChain(String chainYaml) {
+        ChainExternalEntity externalChain = yamlMapper.readValue(chainYaml, ChainExternalEntity.class);
+        ChainModelMapper modelMapper = new ChainModelMapper(
+                new ElementDescriptorHelper(libraryElementsService),
+                new ChainElementPropertiesSubstitutor(new ObjectMapper()));
+        return modelMapper.map(externalChain, null);
     }
 
     private static List<String> findDuplicateNodeIds(String routeXml) {
