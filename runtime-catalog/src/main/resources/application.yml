@@ -186,9 +186,9 @@ cip:
       sync-delay: 60000 # milliseconds between two checks of the Role against the secured variables secrets
   deploy:
     classic:
-      enabled: ${CLASSIC_DEPLOY_ENABLED:true}
+      enabled: ${CIP_CLASSIC_DEPLOY_ENABLED:true}
     micro:
-      enabled: ${MICRO_DEPLOY_ENABLED:true}
+      enabled: ${CIP_MICRO_DEPLOY_ENABLED:true}
   cr:
     labels:
       domain: cip-domain
