@@ -555,7 +555,7 @@
             <plugin>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!-- Attach Mockito as a Java agent so the inline mock maker works on Java 21
+                    <!-- Attach Mockito as a Java agent so the inline mock maker works on Java 25
                          without local -Dnet.bytebuddy.experimental / self-attach workarounds. -->
                     <excludedGroups>${qip.test.excluded-groups}</excludedGroups>
                     <groups>${qip.test.groups}</groups>

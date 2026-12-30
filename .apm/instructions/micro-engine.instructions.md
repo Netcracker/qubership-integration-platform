@@ -7,7 +7,7 @@ applyTo: "micro-engine/**"
 
 `qip-micro-engine` is the Quarkus variant of the QIP execution engine: it receives chain deployments from Runtime Catalog (via Consul), dynamically builds Apache Camel contexts/routes, runs integration chains, and records session traces to OpenSearch — same domain and API contracts as the Spring Boot `engine`, but on Quarkus for faster startup and lower memory in cloud-native deployments.
 
-Stack: Java 21, Quarkus (`quarkus-bom` + `quarkus-camel-bom`), Apache Camel (via `camel-quarkus-*` extensions), Camel K runtime, Hibernate ORM Panache + Flyway on PostgreSQL, OpenSearch (`opensearch-java`), Vert.x Consul client, SmallRye (REST/OpenAPI/Health), Micrometer + OpenTelemetry, MapStruct + Lombok. `micro-engine/pom.xml`, `parents/quarkus/pom.xml`, and `parents/base/pom.xml` pin the versions.
+Stack: Java 25, Quarkus (`quarkus-bom` + `quarkus-camel-bom`), Apache Camel (via `camel-quarkus-*` extensions), Camel K runtime, Hibernate ORM Panache + Flyway on PostgreSQL, OpenSearch (`opensearch-java`), Vert.x Consul client, SmallRye (REST/OpenAPI/Health), Micrometer + OpenTelemetry, MapStruct + Lombok. `micro-engine/pom.xml`, `parents/quarkus/pom.xml`, and `parents/base/pom.xml` pin the versions.
 
 ### Build and test commands
 
@@ -51,7 +51,7 @@ Single Java root package `org.qubership.integration.platform.engine` (artifact a
 - `persistence/` — Hibernate ORM Panache entities (`...persistence.shared.entity`, schema `engine`).
 - Also: `configuration/`, `kafka/`, `jms/`, `maas/`, `kubernetes/`, `controlplane/`, `scheduler/`, `state/`, `registry/`, `interceptors/`, `errorhandling/`, `forms/`, `security/`, `metadata/`, `mapper/`, `model/`, `logging/`, `util/`.
 
-Config: `src/main/resources/application.yml` (+ `application-development.yml`, `application-no-m2m.yml`); Quarkus build profile `development` gates dev-only beans (`@IfBuildProfile("development")`). HTTP on port 8080. Two Flyway migration sets under `db/migration/postgresql/`: `static/` and `configs/` (schema `engine`); dev profile points the checkpoints datasource at `engine_checkpoints_db` and the Quartz scheduler at `engine_qrtz_db`. `Dockerfile` is a layered Quarkus fast-jar image on `ghcr.io/netcracker/qubership-java-base:21-alpine-2.3.7` (non-root uid 10001, exposes 8080).
+Config: `src/main/resources/application.yml` (+ `application-development.yml`, `application-no-m2m.yml`); Quarkus build profile `development` gates dev-only beans (`@IfBuildProfile("development")`). HTTP on port 8080. Two Flyway migration sets under `db/migration/postgresql/`: `static/` and `configs/` (schema `engine`); dev profile points the checkpoints datasource at `engine_checkpoints_db` and the Quartz scheduler at `engine_qrtz_db`. `Dockerfile` is a layered Quarkus fast-jar image on `ghcr.io/netcracker/qubership-java-base:25-alpine-latest` (non-root uid 10001, exposes 8080).
 
 The image `CMD` runs G1 with the heap at 50% of the pod memory limit (runtime-catalog defaults the limit to
 1280Mi), caps Metaspace at 256m and direct memory at 128m, and exits on `OutOfMemoryError`. It starts no debug

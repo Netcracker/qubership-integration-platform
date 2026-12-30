@@ -7,7 +7,7 @@ existing Java, Python, and campaign runners. There is no second result ledger.
 
 From the repository root:
 
-Use Python 3.12 or later on macOS/Linux, Bash, and the service's supported JDK (Java 21).
+Use Python 3.12 or later on macOS/Linux, Bash, and the service's supported JDK (Java 25).
 Maven must be on `PATH`. Python suites use the interpreter that starts the runner; install their
 existing development dependencies in that environment. Missing dependencies are visible in the report.
 

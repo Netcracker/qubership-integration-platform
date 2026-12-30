@@ -32,7 +32,7 @@ admitted_sha=$(jq -er '.base_sha | select(test("^[0-9a-f]{40}$"))' "$hosted/assi
     exit 1
 }
 
-: "${JAVA_HOME:?Set Java 21 before preparing the hosted worker}"
+: "${JAVA_HOME:?Set Java 25 before preparing the hosted worker}"
 : "${GITHUB_RUN_ID:?}" "${GITHUB_RUN_ATTEMPT:?}"
 if [[ -n "${QIP_PUBLIC_MAVEN_REPOSITORY:-}" ]]; then
     maven_settings="$HOME/maven-settings.xml"
