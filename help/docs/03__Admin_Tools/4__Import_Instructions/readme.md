@@ -18,48 +18,57 @@ Find more details about manual import process on the design articles for respect
 
 ---
 
-Import Instructions might be uploaded via file or created manually on "**Import Instructions**" tab under "**Admin Tools**" section.
+Import instructions can be uploaded from a YAML file or created manually on the ![Import Instructions](img/database.svg) "**Import Instructions**" tab under the "**Admin Tools**" section.
 
 ## User Interface
 
 ---
 ### View Import Instructions
-After navigation to "Import Instructions" tab, system initially displays a table, where next information and control elements are presented:
+The **Import Instructions** tab shows a table of import instructions grouped into expandable **Chains**, **Services**, and **Common Variables** sections. The table contains the following columns:
 
 - **Id** - identifies the particular entity. Content depends on the section:
-  - **Chains** - unique identifier of the chain. When the chain exists in CIP, its name is displayed as a clickable link to the chain graph; otherwise the ID is shown as plain text.
+  - ![Chains](img/chain.svg) **Chains** - unique identifier of the chain. When the chain exists in CIP, its name is displayed as a clickable link to the chain graph; otherwise the ID is shown as plain text.
   - **Services** - unique identifier of the service. When the service exists in CIP, its name is displayed as a clickable link to the service's parameters page; otherwise the ID is shown as plain text.
   - **Common Variables** - unique name of the common variable.
-- **Action** - editable value, describes the action, that will be taken during entity import process. List of available values:
-  - **Ignore** - specified entity will be ignored. Applicable for Chains, Services and Common Variables.
-  - **Override** - specified chain is going to be overridden by another one. Applicable only for the Chains section. Overridden chain will receive all changes from import archive without snapshot creation and be undeployed. Applicable for Chains only.
+- **Action** - editable value that defines what the import does with the entity. Possible values:
+  - **Ignore** - the entity is ignored during import. Applicable to Chains, Services, and Common Variables.
+  - **Override** - the chain is overridden by another chain. Applicable only to the Chains section. The overridden chain receives all changes from the import archive without creating a snapshot and is undeployed.
 > ℹ️ **"Delete"** action cannot be configured via UI. It is only possible to specify entities, that are going to be removed as the result of the import, via **import instruction file**.
-- **Overridden By** - editable value, applicable only for "Override" action. Specifies the ID of the chain that overrides the original chain. When the overriding chain exists in CIP, its name is displayed as a clickable link; clicking it opens the chain's chain graph in a new tab.
-- **Labels** - list of **technical labels** shown as tags, optional populated during import instructions upload via API.
-- **Modified At** - date and time of the last entity modification.
+- **Overridden By** - editable value shown for the **Override** action. Specifies the ID of the chain that overrides the original chain. When the overriding chain exists in CIP, its name is displayed as a clickable link; clicking it opens the chain's chain graph in a new tab.
+- **Labels** - list of **technical labels** shown as tags, optionally assigned when instructions are uploaded through the API.
+- **Modified At** - date and time of the last modification of the instruction.
 
-**Control panel**
-
-At the top of the table the following options are available:
-  - **Search import instructions** - search box, provides ability to find respective data in the table. To find a particular entity by its id or name, specify criteria in search field and click "**Enter**".
-  - ![20](img/setting.svg)- opens pop-up with table properties that allows to adjust visibility and sequence of columns except **Id**.
-  - ![filter](img/filter.svg) - opens the **Filter** dialog. You can filter instructions by **Id**, **Action**, **Overridden By**, **Labels**, and **Modified At**.
-  - ![20](img/delete.svg) - deletes the import instruction(s), selected via checkbox.
-  - ![21](img/cloud-download.svg) - downloads full list of the import instructions.
-  - ![20](img/cloud-upload.svg) - opens pop-up, that allows to upload import instructions.
-  - ![20](img/plus.svg)**Add** button - allows to create a new import instruction manually.
+#### Tool panel
+The following controls are available above the table:
+  - **Search import instructions** - search box, filters the table as you type by ID, name, or label.
+  - ![Filter](img/filter.svg) - opens the **Filter** dialog. You can filter instructions by **Id**, **Action**, **Overridden By**, **Labels**, and **Modified At**.
+  - ![Column settings](img/setting.svg) - opens a pop-up with table properties that allows you to adjust the visibility and sequence of columns except **Id**.
+  - ![Export](img/cloud-download.svg) - downloads the full list of import instructions.
+  - ![Upload](img/cloud-upload.svg) - opens the **Upload Instructions (YAML, YML)** dialog to upload import instructions.
+  - ![Delete](img/delete.svg) - deletes the import instructions selected with checkboxes.
+  - **Add Instruction** - opens the **Add Instruction** dialog to create an import instruction manually.
 
 ### Create Import Instruction
-To add new import instruction, click "**Add**" button, set up data accordingly and confirm operation with "**Add**" button. As a result of operation, a new record will be created under appropriate section.
+To create an import instruction:
+
+1. Click **Add Instruction**.
+2. In the **Add Instruction** dialog, enter the entity ID or common variable name. **Entity Type** is **Chain** and **Action** is **Ignore** by default; change them if needed.
+3. If **Entity Type** is **Chain** and **Action** is **Override**, enter the ID of the overriding chain in **Overridden By**.
+4. Click **Save**.
+
+The new instruction appears in the appropriate section.
 
 ### Edit Import Instruction
-To edit import instruction record, click it, type new value and press "**Enter**".
+You can edit the **Action** and **Overridden By** values in the table. Point at a row to outline the values that you can edit, then click a value:
+
+- **Action** - select a value from the list. **Ignore** is saved immediately. **Override**, available for chains only, opens the **Overridden By** field and is saved together with the chain ID that you enter there.
+- **Overridden By** - enter the ID of the overriding chain, then press **Enter** or click outside the field. Both actions save the value. If the field is empty, the instruction is saved as **Ignore**. When the value is a link to a chain, click the empty space next to the link to edit it.
 
 ### Delete Import Instruction(s)
-To delete desired import instruction(s), select all suitable rows in the table via checkbox and click ![20](img/delete.svg) on control panel.
+To delete import instructions, select the rows in the table with checkboxes and click ![Delete](img/delete.svg) on the tool panel. Confirm the deletion in the dialog. The delete button is inactive while no rows are selected.
 
 ### Upload Import Instructions
-To upload import instructions via UI capabilities, press button ![20](img/cloud-upload.svg), drag and drop appropriate **YAML** file to the drop area, or use "**browse**" option instead, and press "**Upload**" button.
+To upload import instructions, click ![Upload](img/cloud-upload.svg) on the tool panel. In the **Upload Instructions (YAML, YML)** dialog, drag a **YAML** file to the drop area or click the drop area to select it, then click **Upload**. Only `.yaml` and `.yml` files are accepted.
 
 YAML file sample:
 
@@ -69,7 +78,7 @@ chains:
     - "dd1cb5a6-ada9-44cb-b55d-da1fd97c1faa"                 #chain_id1
   override:
     - id: "e11350f6-178c-423c-8665-18c23b9e7e69"             #original_chain_id
-  overriddenBy: "f9b41719-e7b1-4f2b-99b6-5899bebb858b"     #new_chain_id
+      overriddenBy: "f9b41719-e7b1-4f2b-99b6-5899bebb858b"   #new_chain_id
   ignore: []
 services:
   delete:
@@ -89,24 +98,28 @@ commonVariables:
     - "RETAIL_PARTNER_ID"                                    #variable_name2
 ```
 
-Before further processing, the system shows a confirmation dialog. When the operation is confirmed, the system performs the following steps:
+If the file contains delete instructions, the system opens a confirmation dialog before uploading, because delete instructions are executed immediately and are not stored. If the file does not contain delete instructions, the upload starts without confirmation.
 
-- Validate that file corresponds to the following criteria:
-  - There are no parameters with empty value.
-  - There are no empty or incomplete sections.
-  - There are no duplicated id among all sections.
-  - There are no cyclic dependencies in override section.
-- Removes all the entities according to the delete instructions, specified in the uploaded file in the next order:
-  - Chains.
-  - Specifications.
-  - Specifications Groups.
-  - Services.
-  - Variables.
-- Verify that override and ignore instructions, that are going to be uploaded, already exist in CIP:
-  - If instructions from the file match with already existing ones, system overrides their values with the data from the file.
-  - Otherwise, system creates new instructions under respective sections.
+> ⚠️ Delete instructions run before the ignore and override instructions are saved. If saving fails, for example on an override conflict, deletions already applied outside the database, such as common variables in Consul, are not rolled back.
 
-After all validations are done, system opens a new pop-up with the table, that contains the list of uploaded **delete instructions**, distributed by sections. The table includes the next columns:
+After the upload starts, the system performs the following steps:
+
+1. Validates that the file meets the following criteria:
+   - The file has a `.yaml` or `.yml` extension.
+   - Instruction IDs and **Overridden By** values are not empty and do not start or end with a space.
+   - No chain overrides itself.
+2. Removes all entities specified in the delete instructions of the file in the following order:
+   - Chains.
+   - Specifications.
+   - Specification Groups.
+   - Services.
+   - Variables.
+3. Saves the ignore and override instructions from the file:
+   - If an instruction with the same ID already exists, the system replaces its values with the data from the file.
+   - Otherwise, the system creates the instruction under the appropriate section.
+   - When the instructions are saved, the database rejects the upload if a chain already overrides another chain or is overridden by another chain.
+
+After the upload finishes, the dialog shows a table with the results of the uploaded **delete instructions**, grouped by section. The table includes the following columns:
 
 - **Id** - identifies the particular entity. It might contain the next data depending on the section:
   - **Chains** - unique identifier of the chain.
@@ -114,25 +127,25 @@ After all validations are done, system opens a new pop-up with the table, that c
   - **Specification Groups** - unique identifier of the specification group.
   - **Specifications** - unique identifier of the specification.
   - **Common Variables** - unique name of the common variable.
-- **Status** - shows delete instruction status. Possible values:  
+- **Status** - shows the delete instruction status. Possible values:  
   - **Deleted** - desired entity is successfully removed.
   - **Error on delete** - entity removal process failed.
   - **No action** - desired entity is not found, hence action is not performed.
 
-As a result of the upload, system displays all ignore and override instructions that have been created or updated.
+When you close the dialog, the table refreshes and shows the ignore and override instructions that were created or updated.
 
 ### Download Import Instructions
-To download full list of the import instructions from "**Import Instructions**" tab, click icon ![20](img/cloud-download.svg).
+To download the full list of the import instructions from the "**Import Instructions**" tab, click ![Export](img/cloud-download.svg) on the tool panel.
 
 ## Data Storage
 
 ---
 
-Data is being stored in CIP Database, except delete instructions, which are not saved anywhere.
+Import instructions are stored in the CIP database. Delete instructions are not stored and are applied only when the uploaded file is processed.
 
 ## Configuration
 
 ---
 
-Configuration is done by utilizing Cloud Integration Platform user interface capabilities or via text editors when file is built manually.
+You can configure import instructions in the **Import Instructions** tab or upload a YAML file that you build manually in a text editor.
 
