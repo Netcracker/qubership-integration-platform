@@ -23,16 +23,21 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDecisionVoter;
 import org.springframework.security.access.ConfigAttribute;
 import org.springframework.security.access.vote.RoleVoter;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.authorization.AuthorizationResult;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 
 import java.util.Collection;
+import java.util.List;
+import java.util.function.Supplier;
 
 import static java.util.Objects.isNull;
 import static java.util.Objects.nonNull;
 
 @Component
-public class ExchangeRolesVoter implements AccessDecisionVoter<Exchange> {
+public class ExchangeRolesVoter implements AccessDecisionVoter<Exchange>, AuthorizationManager<Exchange> {
 
     private final RoleVoter roleVoter;
     private final DevModeUtil devModeUtil;
@@ -59,6 +64,12 @@ public class ExchangeRolesVoter implements AccessDecisionVoter<Exchange> {
         return isNull(accessPolicy) || devModeUtil.isDevMode()
                 ? ACCESS_GRANTED
                 : roleVoter.vote(authentication, object, accessPolicy.getConfigAttributes());
+    }
+
+    @Override
+    public AuthorizationResult authorize(Supplier<? extends Authentication> authentication, Exchange exchange) {
+        int decision = vote(authentication.get(), exchange, List.of());
+        return new AuthorizationDecision(decision != ACCESS_DENIED);
     }
 
     private CipSecurityAccessPolicy extractSecurityPolicy(Exchange exchange) {
