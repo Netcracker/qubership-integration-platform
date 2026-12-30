@@ -125,11 +125,16 @@ public class ConsulService {
         }
     }
 
-    public Pair<Boolean, List<EngineState>> waitForEnginesStateUpdate() throws KVNotFoundException {
+    public Pair<Boolean, List<EngineState>> waitForEnginesStateUpdate() {
         final String keyPrefix = this.keyPrefix + keyEngineConfigRoot + keyEnginesState;
 
-        Pair<Long, List<KeyResponse>> pair =
-                client.waitForKVChanges(keyPrefix, true, enginesStateLastIndex, WAIT_TIMEOUT_STRING);
+        Pair<Long, List<KeyResponse>> pair;
+        try {
+            pair = client.waitForKVChanges(keyPrefix, true, enginesStateLastIndex, WAIT_TIMEOUT_STRING);
+        } catch (KVNotFoundException e) {
+            // Consul returns 404 for the whole prefix when the last engine leaves.
+            pair = Pair.of(0L, List.of());
+        }
         boolean changesDetected = pair.getLeft() != enginesStateLastIndex;
         enginesStateLastIndex = pair.getLeft();
 

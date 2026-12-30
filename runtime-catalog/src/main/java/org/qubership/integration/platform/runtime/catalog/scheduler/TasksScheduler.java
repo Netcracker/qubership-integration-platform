@@ -89,8 +89,6 @@ public class TasksScheduler {
                 log.debug("Engines state changes detected");
                 runtimeDeploymentService.provideEnginesStateUpdate(pair.getRight());
             }
-        } catch (KVNotFoundException kvnfe) {
-            log.warn("Engines state KV is empty. {}", kvnfe.getMessage());
         } catch (CannotCreateTransactionException ccte) {
             log.error(CHECK_FAILED_MSG + ", {}", ccte.getMessage());
         } catch (ResourceAccessException rae) {
