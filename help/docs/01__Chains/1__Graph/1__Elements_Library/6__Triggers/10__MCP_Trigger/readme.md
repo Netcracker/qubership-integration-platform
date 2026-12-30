@@ -19,7 +19,7 @@ The tab **"Output schema"** allows to define a JSON schema for the MCP tool resp
 ### "Idempotency" Tab
 This tab allows setting idempotent behavior in order to avoid processing of the same message by one consumer. The Exchange which has the same idempotency key is regarded as a duplicate. Duplication check is performing on full idempotency key, which has the following structure:
 ```text
-<idempotency-key> = dupcheck:<context-expression>:<key-expression>
+<idempotency-key> = <context-expression>:<key-expression>
 ```
 
 where ```<context-expression>``` and ```<key-expression>``` are fully configurable parts (see the table with parameters description below).
