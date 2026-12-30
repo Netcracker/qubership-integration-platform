@@ -81,7 +81,7 @@ Click **Session ID value** in the respective row of sessions table to see the li
 - ![vertical-align-middle](img/vertical-align-middle.svg) - collapse all session elements.
 - ![Download|20](img/cloud-download.svg) - exports selected sessions.
 
-To go back, use "breadcrumb" navigation element.
+To return to the session list, click **Sessions** in the breadcrumbs. The back button beside the chain name leaves the chain instead; see [Navigating from a Chain](../readme.md#navigating-from-a-chain).
 
 ### Session's element view
 Under each element it is possible to get additional information including its state before and after it has been executed. Click on ![right](img/right.svg) to expand.

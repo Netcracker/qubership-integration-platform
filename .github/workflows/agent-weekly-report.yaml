@@ -1,0 +1,21 @@
+name: QIP agent weekly report
+run-name: ${{ github.event_name == 'workflow_dispatch' && 'QIP autonomous fixer report preview' || 'QIP agent weekly report' }}
+
+on:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  weekly-report:
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: ./.github/workflows/_agent-weekly-report.yaml
+    secrets:
+      EMAIL_TO: ${{ github.event_name == 'schedule' && github.run_attempt == 1 && vars.EMAIL_TO || '' }}
+      EMAIL_PASSWORD: ${{ github.event_name == 'schedule' && github.run_attempt == 1 && secrets.EMAIL_PASSWORD || '' }}

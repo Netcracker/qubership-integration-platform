@@ -183,6 +183,25 @@ class JsonChainLoggerTest {
     }
 
     @Test
+    void shouldLogHttpErrorWithoutErrorCode() {
+        HttpLogParameters params = new HttpLogParameters("http://example.com/validate", 520, 150L, "RESPONSE");
+        String body = "error-body-content";
+        Map<String, String> header = Map.of("header", "header");
+        Map<String, SessionElementProperty> properties = Map.of("property", new SessionElementProperty("java.lang.String", "properties"));
+
+        jsonChainLogger.logErrorWithHttpParams("Validation error", null, params, body, header, properties);
+
+        LogstashMarker expectedMarker = buildExpectedHttpArgs(body, header, properties, params);
+
+        verify(chainLogger).error(
+                argThat((Marker arg) -> {
+                    assertEquals(expectedMarker.toString(), arg.toString());
+                    return true;
+                }),
+                eq("Validation error"));
+    }
+
+    @Test
     void shouldLogHttpParamsWithCorrectValues() {
         HttpLogParameters params = new HttpLogParameters("http://api.example.com/data", 200, 50L, "RESPONSE");
 

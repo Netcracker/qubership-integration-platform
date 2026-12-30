@@ -34,7 +34,7 @@ Table with Implemented services is accessible by navigating to **Services** → 
 - **Source** - specifies the way specification was created. Possible values:
   - **Manual** - uploaded manually.
   - **Discovered** - added as the result of service discovery. This is only applicable to Inner Cloud Services.
-- **Labels** - list of colored labels of the service, specification group or specification, unique within particular entity of each type.
+- **Labels** - list of labels shown as tags of the service, specification group or specification, unique within particular entity of each type. Click the cell to add or remove **custom** labels. Press **`Enter`** or click outside the cell to save. **Technical** labels cannot be updated manually.
 - **Used By** - chains that use the service, specification group, or specification. A row with chains shows their number, such as "2 chains", and clicking it lists the chains. Each chain name opens its graph. A row that no chain uses shows "No chains".
 - **Created At** - datetime of entity creation.
 - **Created By** - shows the user, who created an entity.
@@ -69,7 +69,7 @@ Parameters tab contains the following information:
 - **Description** - description of service.
 - **Protocol** - service's integration protocol.
 - **Type** (read-only) - shows the service type. Available in the <ins>VS Code Extension</ins> only.
-- **Labels** - list of colored labels of the service, specification group or specification, unique within particular entity of each type.
+- **Labels** - list of labels shown as tags of the service, specification group or specification, unique within particular entity of each type.
   It might contain **custom** labels, entered by user via Cloud Integration Platform UI or **technical** labels,
   populated as part of the **deployment via Samples Repository**. Custom labels can be added or removed clicking on the field.
   **Technical** labels cannot be updated manually.
@@ -86,7 +86,7 @@ When service is clicked, the system shows the table with all specification group
 - **Source** - specifies the way specification was created. Possible values:
   - **Manual** - uploaded manually.
   - **Discovered** - added as the result of service discovery. This is only applicable to Inner Cloud Services.
-- **Labels** - list of colored labels of the specification group, unique within particular specification group.
+- **Labels** - list of labels shown as tags of the specification group or specification, unique within the specification group or specification. Click the cell to add or remove **custom** labels. Press **`Enter`** or click outside the cell to save. **Technical** labels cannot be updated manually.
 - **Used By** - expand, that contains the list of chains, where specification is being utilized. Each chain name under this expand is clickable and navigates to respective chain graph.
 - **Created At** - datetime of entity creation.
 - **Created By** - shows the user, who created an entity.
@@ -108,8 +108,9 @@ Column visibility and order can be adjusted using the ![setting](img/setting.svg
 
 **Control panel**
 
-At the right top the next operation is available only for <ins>Web UI</ins>:
-- ![cloud-download](img/cloud-download.svg) - Export service.
+At the right top the following operations are available:
+- ![cloud-download](img/cloud-download.svg) - exports the service (available only for <ins>Web UI</ins>).
+- **Add Specification Group** - opens pop-up to [add a specification group](#add-specification-group).
 
 ### View Specifications
 When particular specification group name is clicked, the system opens new page with the table of available specifications for clicked group. Next columns and elements are available for the table:
@@ -125,7 +126,7 @@ When particular specification group name is clicked, the system opens new page w
 - **Source** - specifies the way specification was created. Possible values:
   - **Manual** - uploaded manually.
   - **Discovered** - added as the result of service discovery. This is only applicable to Inner Cloud Services.
-- **Labels** - list of colored labels of the specification.
+- **Labels** - list of labels shown as tags of the specification. Click the cell to add or remove **custom** labels. Press **`Enter`** or click outside the cell to save. **Technical** labels cannot be updated manually. Labels of operations shown under an expanded specification are read-only.
 - **Used By** - expand, that contains the list of chains, where specification is being utilized. Each chain name under this expand is clickable and navigates to respective chain graph.
 - **Method** - method of the operation, mentioned in the specification (GET, POST, etc.)
 - **URL** - operation path.
@@ -153,8 +154,8 @@ To add new information, click on the button ![setting](img/setting.svg) located 
 **Control panel**
 
 At the right top the following operations are available:
-- ![cloud-upload](img/cloud-upload.svg) - opens pop-up for the specification import.
-- ![cloud-download](img/cloud-download.svg) - exports the specification (available only for <ins>Web UI</ins>).
+- ![cloud-download](img/cloud-download.svg) - exports the selected specifications (available only for <ins>Web UI</ins>).
+- **Add Specification** - opens pop-up to [add a specification](#add-api-specification) to the group.
 
 ### View Operations
 When specification is clicked, the system opens new page with the table of available operations for clicked specifications. In the Web UI, operations are listed by URL, then by method, and then by name. Next columns and elements are available for the table:
@@ -208,30 +209,34 @@ To create any service using VS Code Extension, follow the steps outlined below:
 
 ### Add Specification Group
 To add specification group to Implemented service:
-1. Select ![plus](img/plus.svg) "**Add Specification Group**" option.
+1. On the **API Specifications** tab of the service, click **Add Specification Group**. In the <ins>Web UI</ins>, you can also select **Add Specification Group** in the service's ![more](img/more.svg) menu in the services table.
 2. Specify the **name** of the specification group on the opened pop-up.
-3. There are two options to add API Specification:
-    - **Import File** - on this tab you can import file with API specification by dragging it to the **"drop"** window or by using **"browse"** option.
-    - **Import from Chains** - on this tab, it is possible to select existing [HTTP Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md) endpoint, configured within a particular chain and create API Specification from it.
+3. Add the API specification on one of the tabs:
+    - **From File** - on this tab you can add file with API specification by dragging it to the **"drop"** window or by clicking the window and selecting the file.
+    - **From Chain** - on this tab, it is possible to select existing [HTTP Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md) endpoint, configured within a particular chain and create API Specification from it. **`⛔ Not available via the VS Code extension`**
+    - **From API** - appears only in the VS Code extension, where the pop-up opens on it. It adds the specification from an **API Contract**, an `.api.yaml` file in the workspace.
 > ℹ️ Via checkbox _**"External routes only"**_ it is possible to control showing only respective [HTTP Triggers](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md) in the list.
 
-4. Confirm operation with **"Import File"** button.
+4. Confirm operation with **Add** button.
 
 When API specification is added you will see the specification group with respective name and dates. All specifications will be placed under this specification group.
 
 ### Add API Specification
 To add API specification into existing specification group:
-1. Select ![cloud-upload](img/cloud-upload.svg) "**Import Specification**" option for desired group.
+1. Select **Add Specification** in the group's ![more](img/more.svg) menu, or open the group and click **Add Specification**.
 2. There are two options to add API Specification:
-    - **Import File** - on this tab you can import file with API specification by dragging it to the **"drop"** window or by using **"browse"** option.
+    - **From File** - on this tab you can add file with API specification by dragging it to the **"drop"** window or by clicking the window and selecting the file.
     > ℹ️ **Notes:**
     > - API Specification **version must be unique inside of API Specification group for any type of service**. Import of API Specification with non-unique version will result in version duplication error.
     > - OpenAPI 3.2.0 specifications are imported using the OpenAPI 3.1 parser. Features available only in OpenAPI 3.2.0 are not supported and are dropped during import. The system shows a warning notification when this happens.
     > - For **WSDL/GraphQL** specifications, system will generate the name by autoincrement (e.g. 1.0.0 -> 2.0.0), rename if required.
 
-    - **Import from Chains** - on this tab, it is possible to select existing [HTTP Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md) endpoint, configured within a particular chain and create API Specification from it.
-    > ℹ️ Checked _**"External routes only"**_ parameter allows to create specification only from chains with external [HTTP Triggers](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md).
-3. Confirm operation with **"Import File"** button.
+    - **From Chain** - on this tab, it is possible to select existing [HTTP Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md) endpoint, configured within a particular chain and create API Specification from it. **`⛔ Not available via the VS Code extension`**
+    > ℹ️ **Notes:**
+    >
+    > - Checked _**"External routes only"**_ parameter allows to create specification only from chains with external [HTTP Triggers](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/1__HTTP_Trigger/readme.md).
+    > - **From Chain** does not add the specification to the selected group. It creates a new specification group with the name you enter, which must differ from the names of the existing groups.
+3. Confirm operation with **Add** button.
 
 ### Add Environment
 There is no manual option to create new environment for Implemented Service - it will be created automatically after API specification is successfully uploaded. Each particular Implemented Service could have only one related environment.

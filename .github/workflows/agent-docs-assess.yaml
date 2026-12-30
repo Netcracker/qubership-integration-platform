@@ -329,10 +329,15 @@ jobs:
         run: |
           deps="$RUNNER_TEMP/docs-index"
           mkdir -p "$deps"
-          jq -e '.packages["node_modules/marked"] | {dependencies: {marked: .version}}' package-lock.json > "$deps/package.json"
-          jq --slurpfile root "$deps/package.json" '{
-            lockfileVersion, packages: {"": $root[0], "node_modules/marked": .packages["node_modules/marked"]}
-          }' package-lock.json > "$deps/package-lock.json"
+          jq '{
+            lockfileVersion,
+            packages: (.packages | with_entries(select(
+              .key == "node_modules/marked" or .key == "node_modules/@ant-design/icons-svg"
+            )))
+          } | .packages[""].dependencies = (.packages | with_entries(
+            .key |= ltrimstr("node_modules/") | .value = .value.version
+          ))' package-lock.json > "$deps/package-lock.json"
+          jq -e '.packages[""]' "$deps/package-lock.json" > "$deps/package.json"
           npm ci --prefix "$deps" --ignore-scripts --no-audit --no-fund
           npm install --prefix "$RUNNER_TEMP/docs-lint" --ignore-scripts --no-audit --no-fund --no-save markdownlint-cli@0.50.1
           "$RUNNER_TEMP/docs-lint/node_modules/.bin/markdownlint" --version

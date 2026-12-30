@@ -74,6 +74,7 @@ The fixer uses these workflows.
 | `.github/workflows/agent-publish.yaml` | Verifies a selected hosted candidate and publishes a pull request |
 | `.github/workflows/agent-review-submitted.yaml` | Wakes the default-branch coordinator when a review is submitted. |
 | `.github/workflows/agent-ci.yaml` | Reports CI, batches failures with requested review changes, and records the final patch when an engineering PR closes. |
+| `.github/workflows/agent-weekly-report.yaml` | Emails the weekly report on Mondays and previews it on manual runs. |
 | `.github/workflows/agent-docs-schedule.yaml` | Handles documentation commands, manual batches, and merged implementation and documentation PRs. |
 | `.github/workflows/agent-docs.yaml` | Assesses documentation, updates help and publishes the result. |
 | `.github/workflows/agent-pre-ready.yaml` | Updates the issue triage comment on opening and after an authorized manual run |

@@ -35,7 +35,7 @@ The **Import Instructions** tab shows a table of import instructions grouped int
   - **Override** - the chain is overridden by another chain. Applicable only to the Chains section. The overridden chain receives all changes from the import archive without creating a snapshot and is undeployed.
 > ℹ️ **"Delete"** action cannot be configured via UI. It is only possible to specify entities, that are going to be removed as the result of the import, via **import instruction file**.
 - **Overridden By** - editable value shown for the **Override** action. Specifies the ID of the chain that overrides the original chain. When the overriding chain exists in CIP, its name is displayed as a clickable link; clicking it opens the chain's chain graph in a new tab.
-- **Labels** - list of colored **technical labels**, optionally assigned when instructions are uploaded through the API.
+- **Labels** - list of **technical labels** shown as tags, optionally assigned when instructions are uploaded through the API.
 - **Modified At** - date and time of the last modification of the instruction.
 
 #### Tool panel
