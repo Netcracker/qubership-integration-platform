@@ -33,6 +33,7 @@ import org.slf4j.MDC;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import javax.annotation.Nullable;
 
 @RequiredArgsConstructor
@@ -392,14 +393,26 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
 
     public void logRetryRequestAttempt(
             Exchange exchange,
-            ElementRetryProperties elementRetryProperties,
+            Supplier<ElementRetryProperties> elementRetryProperties,
             String elementId) {
-        RetryParameters retryParameters = getRetryParameters(exchange, elementRetryProperties, elementId);
-        if (retryParameters.enable() && retryParameters.iteration() > 0 && retryParameters.count() > 0) {
-            Throwable exception = exchange.getProperty(ExchangePropertyKey.EXCEPTION_CAUGHT, Throwable.class);
-            chainLogger.warn("Request failed and will be retried after {}ms delay (retries left: {}): {}",
-                    retryParameters.interval(), retryParameters.count() - retryParameters.iteration(),
-                    exception != null ? exception.getMessage() : "");
+        if (getRetryIteration(exchange, elementId) > 0) {
+            RetryParameters retryParameters = getRetryParameters(exchange, elementRetryProperties.get(), elementId);
+            if (retryParameters.enable() && retryParameters.count() > 0) {
+                Throwable exception = exchange.getProperty(ExchangePropertyKey.EXCEPTION_CAUGHT, Throwable.class);
+                chainLogger.warn("Request failed and will be retried after {}ms delay (retries left: {}): {}",
+                        retryParameters.interval(), retryParameters.count() - retryParameters.iteration(),
+                        exception != null ? exception.getMessage() : "");
+            }
+        }
+    }
+
+    private int getRetryIteration(Exchange exchange, String elementId) {
+        try {
+            String iteratorPropertyName = IdentifierUtils.getServiceCallRetryIteratorPropertyName(elementId);
+            return Integer.parseInt(String.valueOf(exchange.getProperties().getOrDefault(iteratorPropertyName, 0)));
+        } catch (NumberFormatException ex) {
+            chainLogger.error("Failed to get retry iteration.", ex);
+            return 0;
         }
     }
 

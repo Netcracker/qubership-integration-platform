@@ -755,7 +755,8 @@ public class CamelDebugger extends DefaultDebugger {
             case SERVICE_CALL:
                 if (CamelNames.REQUEST_ATTEMPT_STEP_PREFIX.equals(stepName)) {
                     if (logLoggingLevel.isWarnLevel()) {
-                        chainLogger.logRetryRequestAttempt(exchange, getElementRetryProperties(dbgProperties, elementId), elementId);
+                        chainLogger.logRetryRequestAttempt(exchange,
+                                () -> getElementRetryProperties(dbgProperties, elementId), elementId);
                     }
                 }
                 break;

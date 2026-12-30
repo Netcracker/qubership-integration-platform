@@ -38,12 +38,14 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ChainLoggerTest {
@@ -484,11 +486,24 @@ class ChainLoggerTest {
         ElementRetryProperties retryProps = new ElementRetryProperties(3, 1000);
         String elementId = "elem-1";
 
-        chainLogger.logRetryRequestAttempt(exchange, retryProps, elementId);
+        chainLogger.logRetryRequestAttempt(exchange, () -> retryProps, elementId);
 
         verify(extendedErrorLogger).warn(
                 "Request failed and will be retried after {}ms delay (retries left: {}): {}",
                 1000, 2, "Retry error");
+    }
+
+    @Test
+    void shouldNotResolveRetryPropertiesBeforeFirstRetry() {
+        Exchange exchange = mock(Exchange.class);
+        when(exchange.getProperties()).thenReturn(Map.of(
+                "internalProperty_serviceCall_elem-1_Iterator", "0",
+                "internalProperty_serviceCall_elem-1_Retry", "true"));
+
+        chainLogger.logRetryRequestAttempt(exchange,
+                () -> fail("Retry properties were resolved at iteration 0"), "elem-1");
+
+        verifyNoInteractions(extendedErrorLogger);
     }
 
     @Nested
