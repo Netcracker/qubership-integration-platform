@@ -290,6 +290,23 @@ class JsonChainLoggerTest {
     }
 
     @Test
+    void shouldLogHttpErrorWithoutErrorCode() {
+        HttpLogParameters params = new HttpLogParameters("http://example.com/validate", 520, 150L, "RESPONSE");
+        LoggedPayloadValues loggedPayloadValues = LoggedPayloadValues.builder()
+                .headers(Map.of("content-type", "application/json"))
+                .properties(Map.of("validation", new SessionElementProperty("java.lang.String", "failed")))
+                .body("{\"error\":\"validation failed\"}")
+                .build();
+
+        jsonChainLogger.logErrorWithHttpParams("Validation error", null, params, loggedPayloadValues);
+
+        ArgumentCaptor<Object[]> varargsCaptor = ArgumentCaptor.forClass(Object[].class);
+        verify(chainLogger).error(eq("Validation error"), varargsCaptor.capture());
+        List<Object[]> capturedArgs = varargsCaptor.getAllValues();
+        assertEquals(getActualArguments(capturedArgs), buildExpectedHttpArgs(loggedPayloadValues, params));
+    }
+
+    @Test
     void shouldLogHttpParamsWithCorrectValues() {
         HttpLogParameters params = new HttpLogParameters("http://api.example.com/data", 200, 50L, "RESPONSE");
         LoggedPayloadValues loggedPayloadValues = LoggedPayloadValues.builder()
