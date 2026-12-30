@@ -17,14 +17,20 @@ There is a list of modules where you can use Groovy:
    3. Error handling.
 2. [Service Call](../../../7__Senders/6__Service_Call/readme.md) - embedded Scripting module, so the same functionality as for Script.
 
-### Groovy modules
+### Available Groovy modules
 
-Both Classic Engine and Micro-Engine provide the same Groovy modules to scripts: `groovy-datetime`,
-`groovy-json`, `groovy-jsr223`, `groovy-nio`, `groovy-sql`, and `groovy-xml`.
+The Classic Engine and the Micro-Engine include the same six Groovy modules in addition to the core Groovy library, so a chain can use them on either domain type:
+
+- `groovy-datetime`: Date/Time extension methods for `java.time` types.
+- `groovy-json`: JSON parsing and building with `JsonSlurper` and `JsonOutput`.
+- `groovy-jsr223`: the JSR-223 Groovy scripting engine, available through `javax.script.ScriptEngineManager`.
+- `groovy-nio`: NIO extension methods for `java.nio.file.Path`.
+- `groovy-sql`: SQL access with `groovy.sql.Sql`.
+- `groovy-xml`: XML parsing with `XmlSlurper` and `XmlParser`.
 
 ### Groovy 5 compatibility
 
-The Classic Engine and Micro-Engine run scripts with Groovy 5.0.8.
+The Classic Engine and the Micro-Engine use Groovy 5.0.8 for the core library and all the modules listed above.
 
 > ⚠️ Groovy 4 treated any non-null `File` or `Path` as truthy, even when the file or path did not exist. Groovy 5 checks whether the file or path exists by default.
 >
