@@ -2,9 +2,12 @@
 // fails the renewal assertion. Selecting Engine for Catalog or following an unsigned redirect
 // fails the transport assertions.
 import { createServer } from "node:http";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { createHeaderCache, createUiSession } from "../../env/external-auth.js";
+import { platformTest } from "./platform-test.js";
+import type { Env } from "../../env/index.js";
+import { waitForRoutes } from "../../support/corpus.js";
+import { createHeaderCache, createUiSession, inAuthPhase } from "../../env/external-auth.js";
 import { authenticatedRequest, newPlatformRequest, pathWithin, platformFetch } from "../../env/platform-http.js";
 
 test.describe("external authorization", () => {
@@ -149,5 +152,55 @@ test.describe("external authorization", () => {
       else process.env.QIP_E2E_EXTERNAL = original;
       await new Promise<void>((closed, reject) => server.close((error) => error ? reject(error) : closed()));
     }
+  });
+
+  const engine = "http://engine.invalid";
+  const env = { chainUrl: () => engine + "/routes/test" } as unknown as Env;
+  const chains = [{ id: "c", name: "test", contextPath: "/test" }];
+
+  async function ready(fetch: typeof globalThis.fetch, auth?: string) {
+    process.env.QIP_E2E_EXTERNAL = JSON.stringify({ run: "ready", micro: { domain: "test" }, services: { engine }, auth });
+    const original = globalThis.fetch;
+    globalThis.fetch = fetch;
+    try {
+      await inAuthPhase("setup", () => waitForRoutes(env, chains, 2_000));
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+
+  platformTest("a failed provider stops the first route probe", async ({}, info) => {
+    const auth = info.outputPath("reject.mjs");
+    const calls = info.outputPath("calls.txt");
+    await writeFile(auth, `
+      import { appendFileSync } from "node:fs";
+      export default { api: { getHeaders() {
+        appendFileSync(${JSON.stringify(calls)}, "call");
+        throw new Error("private credential");
+      } } };
+    `);
+    let requests = 0;
+    await expect(ready(async () => { requests++; return new Response(); }, auth))
+      .rejects.toThrow(/^API authorization failed for engine during setup\./);
+    expect(await readFile(calls, "utf8")).toBe("call");
+    expect(requests).toBe(0);
+  });
+
+  for (const status of [401, 403]) {
+    platformTest(`route checks stop on HTTP ${status}`, async () => {
+      let requests = 0;
+      await expect(ready(async () => { requests++; return new Response(null, { status }); }))
+        .rejects.toThrow(`API authorization failed for engine during setup (HTTP ${status}).`);
+      expect(requests).toBe(1);
+    });
+  }
+
+  platformTest("route checks retry DNS errors and HTTP 503", async () => {
+    let requests = 0;
+    await ready(async () => {
+      if (++requests === 1) throw new TypeError("getaddrinfo ENOTFOUND");
+      return new Response(null, { status: requests === 2 ? 503 : 405 });
+    });
+    expect(requests).toBe(3);
   });
 });

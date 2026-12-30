@@ -51,6 +51,7 @@ Set `suites` to select from these standalone groups.
 | `health` | At least one entry in `services` | Spring Boot actuator health or `/health` on Testing Service |
 | `catalog` | `services["runtime-catalog"]` | Folder and chain checks |
 | `runtime` | Catalog, Engine, Sessions Management, and `deployment.domain` | Deploy an HTTP echo chain, call it, and verify its sessions |
+| `runtime-micro` | Dedicated Kubernetes stand, four service URLs, a temporary micro domain and `micro.engineLogs` | Run the complete micro runtime project, including metrics, MCP, mocks and log checks |
 | `ui` | Catalog URL, `ui` origin, and Chromium | Find an API-created chain and edit its properties in the running application |
 | `testing-service` | Testing Service URL, optional `proxy` | CRUD and matchers for endpoint mocks. Set `proxy` to the QIP nginx proxy to include its mock-path denial check |
 | `brokers` | Catalog, Engine, Sessions Management, `deployment.domain`, and `brokers.kafka` or `brokers.rabbitmq` | Deploy a trigger, send a message through the selected broker, and verify its session |
@@ -125,6 +126,76 @@ domain. After a lost connection or a gateway error, it waits for the deployment 
 in the runtime view. It never repeats the POST. If it cannot confirm the deployment or its removal, inspect
 the chain ID, snapshot ID, domain and ownership mode in the run's `owned/deployment-*.json`
 before removing any resources.
+
+### Run the complete micro runtime project
+
+Use a dedicated installation and run only one copy against its catalog at a time.
+On an empty store, check that Sessions Management returns HTTP 200 and an empty sessions
+list for `POST /v1/sessions` with `{"filterRequestList":[]}` even before the index exists.
+Cleanup can reach this endpoint before the engine records a session.
+The seed deletes and imports chains and services with fixed IDs. Cleanup deletes sessions
+by chain ID. Separate domain names or runner namespaces do not isolate these records.
+`dedicatedStand: true` confirms that you have isolated the stand. It does not provision it.
+
+```ts
+import { createExternalSuiteConfig } from "@netcracker/qip-e2e/external";
+
+const domain = process.env.QIP_TEST_DOMAIN!;
+export default await createExternalSuiteConfig({
+  suites: ["runtime-micro"],
+  dedicatedStand: true,
+  services: {
+    "runtime-catalog": process.env.CATALOG_URL,
+    "sessions-management": process.env.SESSIONS_URL,
+    "testing-service": process.env.TESTING_URL,
+    engine: `http://cip-engine-${domain}-v1.integration.svc.cluster.local:8080`,
+  },
+  deployment: { domain, domainType: "MICRO", temporary: true },
+  micro: { engineLogs: "./engine-logs.ts" },
+});
+```
+
+Reserve a fresh `QIP_TEST_DOMAIN` for the whole run. Adapt the engine URL to your Service
+name and namespace. The runner needs access to routes, `/mcp` and `/metrics`. Enable chain
+metrics on the micro engine. The engine must reach Testing Service and the catalog health
+endpoint. Set `micro.catalogUrl` to the catalog root reachable from the engine if it differs
+from the runner's URL. The suite expects the outbound proxy to generate a UUID for a missing
+`X-Request-Id`. Set `micro.generatedRequestId` to `"absent"` if the header stays absent.
+
+Export a default function of type `ReadEngineLogs` from the module named by `micro.engineLogs`.
+The type is available from `@netcracker/qip-e2e/external`. The function receives
+`{ domain, since }`, where `since` is an ISO timestamp. Return a promise for the engine's
+console lines since that time, including their original levels and request IDs.
+The suite calls the reader before import and again after deployment. Return an empty string
+when the domain has no logs yet. Throw on access or transport errors. The three log checks
+require actual records. The package does not invoke Helm or kubectl to obtain them.
+
+Run `npx playwright test --project=runtime-micro` with dependencies enabled. The suite
+checks the three running services, deploys the micro corpus, verifies mocked and real
+outbound calls, then runs the same runtime scenarios as the reference micro project.
+The seed records each import in the run's `owned/.e2e-k8s-micro-corpus.json`. Teardown checks
+the recorded names and IDs against the catalog. It removes only confirmed creations, including
+those in a partial response (HTTP 207). If the catalog still holds an unconfirmed item,
+teardown fails and keeps the file for review. When `importInFlight` is true, the catalog
+may still commit the IDs in `pendingImport`. Keep the journal even if a first lookup
+finds none of them. Check the catalog again after the import finishes.
+Teardown clears logging only for chains whose settings the seed started to write. It removes
+the placeholder variable only if the seed started to write it. Once the seed starts the bulk
+deployment, teardown also removes the temporary domain and waits for its runtime entries to
+disappear before checking sessions. If the response arrives, `bulk.created` lists the chain
+IDs the catalog accepted. A missing response leaves `bulk` empty. The seed never retries the deployment.
+
+If the credentials provider fails during route checks, the seed stops immediately. The protected
+report lists counts for unconfirmed imports, ownership mismatches and failed removals. Open the
+`owned/` file next to the report to identify the resources.
+
+If the runner stops abruptly, keep the stand reserved until you have checked it. Save a copy
+of `owned/` outside the pod if you need it to survive pod loss. Confirm that the run ended
+and no later run has reused the stand. Match chain and service names as well as IDs. Check
+the domain, deployment IDs and snapshot IDs in the catalog against the live runtime.
+Remove a whole domain only if you can confirm that the interrupted run owned it exclusively.
+Wait for its deployments to disappear, then check for sessions from scheduled chains.
+If you cannot establish ownership, leave the resources for the stand operator to review.
 
 ## Run the reference projects on an existing deployment
 

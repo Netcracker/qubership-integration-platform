@@ -8,6 +8,12 @@ export async function packageServer() {
   const folders = new Map([["foreign", { id: "foreign", name: "foreign" }]]);
   const chains = new Map([foreignChainId, nilChainId].map((id) => [id, { id, parentId: "foreign", elements: [] }]));
   const sessions = new Map([["foreign", { chainId: foreignChainId }]]);
+  const microDomains = new Set(["borrowed"]);
+  let resetProbe = false;
+  let dropDeployment = false;
+  let failLookup = false;
+  const deployments = [];
+  const removals = [];
   const log = [];
   const healthLog = [];
   let healthStatus = "UP";
@@ -104,7 +110,21 @@ export async function packageServer() {
     const data = body ? JSON.parse(body) : undefined;
 
     if (role === "catalog") {
+      if (method === "DELETE" && path.startsWith("/v1/catalog/domains/")) {
+        const domain = segments.at(-1);
+        for (const chain of chains.values()) {
+          if (chain.deployment?.domain === domain) chain.deployed = false;
+        }
+        removals.push({ domain });
+        microDomains.delete(domain);
+        answer(undefined, 204);
+        return;
+      }
       if (method === "GET") {
+        if (path === "/v1/catalog/domains") {
+          answer([...microDomains].map((name) => ({ name, type: "MICRO" })));
+          return;
+        }
         if (path === "/v1/folders") {
           answer([...folders.values()].map((folder) => ({ ...folder, itemType: "FOLDER" })));
           return;
@@ -112,7 +132,7 @@ export async function packageServer() {
         if (path === "/v1/chains") { answer([...chains.values()]); return; }
         if (path === "/v1/common-variables") { answer({}); return; }
         const emptyListings = [
-          "/v1/catalog/domains", "/v1/systems", "/v1/catalog/context-system",
+          "/v1/systems", "/v1/catalog/context-system",
           "/v1/catalog/mcp-system", "/v1/detailed-design/templates", "/v2/secured-variables",
         ];
         if (emptyListings.includes(path)) { answer([]); return; }
@@ -207,8 +227,39 @@ export async function packageServer() {
           return;
         }
         if (suffix === "/snapshots") { answer({ id: randomUUID() }); return; }
+        if (method === "DELETE" && chain.deployment && suffix === `/deployments/${chain.deployment.id}`) {
+          removals.push({ id: chain.deployment.id, chainId: id });
+          chain.deployed = false;
+          answer(undefined, 204);
+          return;
+        }
         if (suffix === "/deployments") {
-          if (method === "GET") { answer(chain.deployed ? [chain.deployment] : []); return; }
+          if (method === "GET") {
+            if (failLookup) {
+              failLookup = false;
+              answer({}, 503);
+            } else {
+              answer(chain.deployed ? [chain.deployment] : []);
+            }
+            return;
+          }
+          if (method === "POST" && data.domainType === "MICRO") {
+            deployments.push({ chainId: id, ...data });
+            microDomains.add(data.domain);
+            chain.deployed = true;
+            chain.deployment = { ...data, id: `${data.domain}-${data.snapshotId}` };
+            if (dropDeployment) {
+              dropDeployment = false;
+              request.socket.destroy();
+              return;
+            }
+            answer(chain.deployment);
+            return;
+          }
+          if (method === "DELETE" && chain.deployment?.domainType === "MICRO") {
+            answer(undefined, 204);
+            return;
+          }
           if (method === "DELETE" && denyUndeploy) { answer({ error: "secret-cleanup-response" }, 403); return; }
           chain.deployed = method === "POST";
           if (chain.deployed) chain.deployment = { id: randomUUID(), snapshotId: data.snapshotId };
@@ -222,6 +273,11 @@ export async function packageServer() {
       const contextPath = segments.at(-1);
       const chain = [...chains.values()].find((item) => item.deployed && item.elements.some((element) => element.properties.contextPath === contextPath));
       if (!chain) { answer({}, 404); return; }
+      if (method === "GET" && resetProbe) {
+        resetProbe = false;
+        request.socket.destroy();
+        return;
+      }
       if (method === "GET") { answer(undefined, 405); return; }
       if (denyEcho && data?.ping === "runtime") { answer({ error: "secret-engine-response" }, 401); return; }
       const token = request.headers["external-session-cip-id"];
@@ -281,17 +337,30 @@ export async function packageServer() {
     restore() { corrupt = false; },
     setHealth(status) { healthStatus = status; },
     dropFirstWarmup() { dropWarmup = true; },
+    resetFirstProbe() { resetProbe = true; },
+    dropDeploymentResponse(options = {}) {
+      dropDeployment = true;
+      failLookup = options.failLookup === true;
+    },
     denyRuntime(value) { denyEcho = value; denyUndeploy = value; },
     setRestartLog(value) { restartLog = value; },
     browserLogins() { return browserLogins; },
     healthRequests() { return [...healthLog].sort(); },
     platformRequests() { return log.length + unauthorized; },
-    assertClean() {
+    writes() { return log.filter((line) => !line.includes(" GET ")); },
+    deployments, removals,
+    assertNoResidue() {
+      assert.deepEqual([...microDomains], ["borrowed"]);
+      assert(!resetProbe);
+      assert(!dropDeployment);
       assert.deepEqual([...folders.keys()], ["foreign"]);
       assert.deepEqual([...chains.keys()], [foreignChainId, nilChainId]);
       assert.equal(chains.get(nilChainId).containsDeprecatedContainers, undefined);
       assert.deepEqual([...sessions.keys()], ["foreign"]);
       assert.equal(unauthorized, 0);
+    },
+    assertClean() {
+      this.assertNoResidue();
       assert(log.some((line) => line.includes("catalog POST /v1/catalog/chains/")));
       assert(log.some((line) => line.startsWith("sessions DELETE /v1/sessions/chains")));
     },

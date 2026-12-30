@@ -48,7 +48,8 @@ export function inAuthPhase<T>(value: ApiAuthContext["phase"], action: () => Pro
 function authPhase(): ApiAuthContext["phase"] {
   const scoped = phase.getStore();
   if (scoped) return scoped;
-  if (externalSettings()?.full) {
+  const settings = externalSettings();
+  if (settings?.full || settings?.micro) {
     try {
       const declared = test.info().project.metadata.qipAuthPhase;
       if (declared === "setup" || declared === "cleanup") return declared;

@@ -176,7 +176,7 @@ const suiteTest = base.extend<TestFixtures, WorkerFixtures>({
   run: [
     // eslint-disable-next-line no-empty-pattern
     async ({}, use) => {
-      await use(external?.run ?? runToken());
+      await use(external?.micro?.runToken ?? external?.run ?? runToken());
     },
     { scope: "worker" },
   ],

@@ -31,6 +31,20 @@ async function run(command, args, cwd = consumer, env = environment) {
   }
 }
 
+const microFailures = [];
+
+async function checkMicro(name, check) {
+  const platform = await packageServer();
+  try {
+    await check({ ...environment, QIP_PACKAGE_TEST_URL: platform.url }, platform);
+  } catch (cause) {
+    microFailures.push(new Error(name, { cause }));
+    console.error(`Micro check failed: ${name}`, cause);
+  } finally {
+    await platform.close();
+  }
+}
+
 try {
   const packed = await run(process.execPath, [
     npm, "pack", ...(tarballOption ? [path.resolve(tarballOption)] : []),
@@ -71,7 +85,8 @@ const endpoint = (role: string) => ({
 export default defineConfig<{}, QipOptions>({
   testDir: './tests', workers: 2, retries: 0, timeout: 15000,
   use: { qip: { catalog: endpoint('catalog'), engine: endpoint('engine'), sessions: endpoint('sessions'),
-    deployment: { domain: 'test-domain' }, deploymentTimeout: 2000 } },
+    deployment: process.env.ROOT_TEMP ? { domain: 'root-test', domainType: 'MICRO', temporary: true } : { domain: 'test-domain' },
+    deploymentTimeout: 2000 } },
 });
 `);
   await writeFile(path.join(consumer, "tsconfig.json"), JSON.stringify({ compilerOptions: {
@@ -110,8 +125,14 @@ registerFolderTests(test);
   assert(suite.file("e2e/fixtures/services/service-roundtrip.zip"));
   assert(Object.keys(suite.files).every((file) => !file.endsWith(".java") && !file.startsWith(".git") && !file.includes("node_modules")));
   const cli = path.join(nodeModules, "@playwright/test/cli.js");
+  const parallel = [cli, "test", "--workers=2", "--fully-parallel", "--grep", "answers on its deployed route|a consumer adds its own scenario", "--reporter=line"];
+  const beforeParallel = server.platformRequests();
+  await assert.rejects(run(process.execPath, parallel, consumer, { ...environment, ROOT_TEMP: "1" }), /--workers=1/);
+  assert.equal(server.platformRequests(), beforeParallel);
   await verifyExternal(cli, nodeModules);
   await verifyExternalDefault(cli);
+  await verifyExternalMicro(cli);
+  if (microFailures.length) throw new AggregateError(microFailures, microFailures.map((failure) => failure.message).join(", "));
   await verifyWorkspaceFailure();
   if (process.argv.includes("--browser")) await verifyBrowserAuth(cli);
   if (!process.argv.includes("--host-smoke")) {
@@ -178,14 +199,23 @@ async function verifyRelocation() {
 async function verifyExternalDefault(cli) {
   await writeFile(path.join(consumer, "external-default.config.ts"), `
 import { createExternalSuiteConfig } from "@netcracker/qip-e2e/external";
+import assert from "node:assert/strict";
+import path from "node:path";
 const base = process.env.QIP_PACKAGE_TEST_URL;
-export default await createExternalSuiteConfig({
+const config = await createExternalSuiteConfig({
   services: { engine: base + "/engine" },
   workspaceDir: "./default-workspace",
   target: process.env.CIP_TARGET === "k8s" ? "k8s" : "compose",
   sourceRoot: process.env.QIP_PACKAGE_SOURCE_ROOT,
   auth: "./default-auth.ts",
 });
+const reporter = config.reporter?.[0];
+assert(Array.isArray(reporter));
+const report = reporter[1];
+const state = JSON.parse(process.env.QIP_E2E_EXTERNAL!);
+assert.equal(path.resolve(path.dirname(report.outputFile), report.microJournal),
+  path.join(state.stateDir, ".e2e-k8s-micro-corpus.json"));
+export default config;
 `);
   await writeFile(path.join(consumer, "default-auth.ts"), `
 export default { api: { headers: { engine: { Authorization: "Bearer package-test" } } } };
@@ -209,6 +239,98 @@ export default { api: { headers: { engine: { Authorization: "Bearer package-test
   assert.equal(server.platformRequests(), before);
   assert.deepEqual(server.healthRequests(), [...healthBefore, "GET /engine/actuator/health"].sort());
   console.log("The default external graph includes the reference projects and can run health on its own.");
+}
+
+async function verifyExternalMicro(cli) {
+  await writeFile(path.join(consumer, "micro.config.ts"), `
+import { createExternalSuiteConfig } from "@netcracker/qip-e2e/external";
+const root = process.env.QIP_PACKAGE_TEST_URL;
+const config = await createExternalSuiteConfig({
+  suites: process.env.PAIR ? ["runtime", "brokers"] : ["runtime-micro"],
+  brokers: process.env.PAIR ? { kafka: { host: "runner:9092", engine: "engine:9092" } } : undefined,
+  dedicatedStand: process.env.SHARED ? undefined : true,
+  services: { "runtime-catalog": process.env.OFFLINE ? "http://127.0.0.1:0" : root + "/catalog", "sessions-management": root + "/sessions",
+    "testing-service": root + "/testing", engine: root + "/micro" },
+  deployment: { domain: process.env.MISSING_DOMAIN ? process.env.UNSET_TEST_DOMAIN! : process.env.OCCUPIED ? "borrowed" : process.env.MICRO_NAME ?? "test-micro",
+    domainType: "MICRO", temporary: !process.env.BORROWED },
+  micro: { engineLogs: process.env.NO_LOGS ? "" : "./micro-logs.ts", catalogUrl: process.env.ENGINE_CATALOG,
+    generatedRequestId: process.env.REQUEST_ID as "absent" | "uuid" | undefined },
+  auth: "./auth.ts",
+});
+export default config;
+`);
+  await writeFile(path.join(consumer, "micro-logs.ts"), `
+import type { ReadEngineLogs } from "@netcracker/qip-e2e/external";
+const read: ReadEngineLogs = async () => {
+  if (process.env.OCCUPIED || process.env.OFFLINE) return "";
+  throw new Error("private log detail");
+};
+export default read;
+`);
+  const args = [cli, "test", "--config=micro.config.ts", "--project=runtime-micro"];
+  const pair = [cli, "test", "--config=micro.config.ts", "--list"];
+  await checkMicro("runtime and brokers reject a shared temporary domain", async (env) => {
+    await assert.rejects(run(process.execPath, pair, consumer, { ...env, PAIR: "1" }), /cannot share a temporary micro domain/);
+  });
+  await checkMicro("runtime and brokers accept a borrowed domain", async (env) => {
+    const borrowed = await run(process.execPath, pair, consumer, { ...env, PAIR: "1", BORROWED: "1" });
+    assert.match(borrowed.stdout, /runtime .*http-echo/);
+    assert.match(borrowed.stdout, /brokers .*brokers.spec/);
+  });
+  for (const [option, value, requirement] of [
+    ["SHARED", "1", /dedicatedStand/], ["BORROWED", "1", /temporary: true/],
+    ["NO_LOGS", "1", /micro.engineLogs/], ["MISSING_DOMAIN", "1", /deployment.domain/],
+    ["MICRO_NAME", "1trial", /deployment.domain/], ["REQUEST_ID", "ABSENT", /micro.generatedRequestId/],
+  ]) {
+    await checkMicro(`runtime-micro rejects ${option}=${value}`, async (env, platform) => {
+      await assert.rejects(run(process.execPath, args, consumer, { ...env, [option]: value }), requirement);
+      assert.equal(platform.platformRequests(), 0);
+    });
+  }
+  await checkMicro("log access precedes health checks", async (env, platform) => {
+    await assert.rejects(run(process.execPath, args, consumer, env), (error) => {
+      assert.match(error.message, /could not read engine logs/);
+      assert.doesNotMatch(error.message, /private log detail/);
+      return true;
+    });
+    assert.equal(platform.platformRequests(), 0);
+    assert.deepEqual(platform.healthRequests(), []);
+  });
+  await checkMicro("unreachable catalog health check", async (env) => {
+    const options = { ...env, OFFLINE: "1", QIP_E2E_EXTERNAL_RUN: "offline-catalog" };
+    await assert.rejects(run(process.execPath, args, consumer, options), /Could not reach runtime-catalog for its health check/);
+    const report = await readFile(path.join(consumer, ".qip-e2e/runs/offline-catalog/report.json"), "utf8");
+    assert.match(report, /Could not reach runtime-catalog for its health check/);
+    assert.doesNotMatch(report, /127\.0\.0\.1/);
+  });
+  await checkMicro("occupied domain before import", async (env, platform) => {
+    await assert.rejects(run(process.execPath, args, consumer, { ...env, OCCUPIED: "1" }), /temporary micro domain already exists/);
+    assert.deepEqual(platform.writes(), []);
+  });
+
+  await writeFile(path.join(consumer, "catalog-url.config.ts"), `
+import config from "./micro.config.js";
+export default { testDir: "./catalog-url", workers: 1, metadata: config.metadata };
+`);
+  await mkdir(path.join(consumer, "catalog-url"));
+  await writeFile(path.join(consumer, "catalog-url", "fixture.spec.ts"), `
+import { test, expect } from "@playwright/test";
+import { pathToFileURL } from "node:url";
+import path from "node:path";
+test("renders the engine's catalog URL", async () => {
+  const root = process.env.QIP_E2E_EXTERNAL_TEST_ROOT!;
+  const { microCorpusTrees } = await import(pathToFileURL(path.join(root, "support/corpus.ts")).href);
+  const trees = await microCorpusTrees("ab12cd");
+  const source = trees.find(([name]) => name === "http-out")[1].get("http-out.chain.cip.yaml");
+  const base = process.env.ENGINE_CATALOG ?? process.env.QIP_PACKAGE_TEST_URL + "/catalog";
+  expect(source).toContain('uri: "' + base + '/actuator/health"');
+});
+`);
+  for (const override of [{}, { ENGINE_CATALOG: "http://catalog.svc:8080/internal" }]) {
+    await checkMicro(`engine catalog URL ${override.ENGINE_CATALOG ?? "fallback"}`, async (env) => {
+      await run(process.execPath, [cli, "test", "--config=catalog-url.config.ts"], consumer, { ...env, ...override });
+    });
+  }
 }
 
 async function verifyExternalBrokers(cli) {
@@ -481,6 +603,16 @@ assert.equal(await prepareSuite({ sourceRoot: ${JSON.stringify(sourceRoot)} }), 
     ]);
     const allExternal = JSON.parse(external.stdout);
     const originalCases = cases(JSON.parse(original.stdout));
+    if (target === "k8s") {
+      const micro = await run(process.execPath, [
+        path.join(nodeModules, "@playwright/test/cli.js"), "test", "--config=micro.config.ts", "--list", "--reporter=json",
+      ]);
+      const report = JSON.parse(micro.stdout);
+      const runtime = (name) => name.startsWith("runtime-micro ");
+      assert.deepEqual(cases(report).filter(runtime), originalCases.filter(runtime));
+      assert.deepEqual(cases(report).filter((name) => !runtime(name)).map((name) => name.split(" ")[0]).sort(),
+        ["seed-micro", "seed-micro-teardown", "tooling"]);
+    }
     assert.deepEqual(cases(JSON.parse(installed.stdout)), cases(JSON.parse(original.stdout)), `The ${target} package lost or changed suite cases`);
     assert.deepEqual(cases(allExternal).filter((entry) => !entry.startsWith("health ")), originalCases);
     const edges = (report) => report.config.projects.filter(({ name }) => name !== "health").map(({ name, metadata }) =>
@@ -675,12 +807,15 @@ const options = {
     ...(suite === 'testing-service' ? { 'testing-service': base + '/testing' } : {}),
   },
   suites: [suite],
+  brokers: suite === "brokers" ? { kafka: { host: "runner:9092", engine: "engine:9092" } } : undefined,
   ui: gateway || suite === 'testing-service' ? base : undefined,
   proxy: process.env.QIP_PACKAGE_PROXY ? base : undefined,
   workspaceDir: process.env.QIP_PACKAGE_SHARED_WORKSPACE,
   routePrefix: process.env.QIP_PACKAGE_ROUTE_PREFIX,
   auth: process.env.EXTERNAL_AUTH ? './auth.ts' : undefined,
-  deployment: { domain: 'test-domain' },
+  deployment: process.env.QIP_TEST_DOMAIN
+    ? { domain: process.env.QIP_TEST_DOMAIN, domainType: "MICRO", temporary: process.env.BAD_TEMP ? process.env.BAD_TEMP as unknown as boolean : process.env.QIP_TEMPORARY === "1" }
+    : { domain: 'test-domain' },
   infrastructure: suite === 'infrastructure' ? { adapter: './infrastructure.ts', dedicatedStand: true } : undefined,
 } satisfies ExternalSuiteOptions;
 export default await createExternalSuiteConfig(options);
@@ -797,6 +932,72 @@ export default {
     server.dropFirstWarmup();
     await run(process.execPath, args);
     server.assertClean();
+    const temporary = { ...environment, QIP_TEST_DOMAIN: "temporary", QIP_TEMPORARY: "1" };
+    for (const bad of ["false", "0"]) {
+      await checkMicro(`runtime rejects temporary string "${bad}"`, async (env) => {
+        await assert.rejects(run(process.execPath, [...args, "--list"], consumer, {
+          ...env, QIP_TEST_DOMAIN: "temporary", BAD_TEMP: bad,
+        }), /deployment.temporary/);
+      });
+    }
+    for (const suite of ["runtime", "brokers"]) {
+      const command = suite === "runtime" ? args : spec;
+      await checkMicro(`${suite} rejects an occupied temporary domain`, async (env, platform) => {
+        const conflict = { ...env, QIP_TEMPORARY: "1", QIP_PACKAGE_SUITE: suite,
+          QIP_TEST_DOMAIN: "borrowed", QIP_E2E_EXTERNAL_RUN: suite + "-occupied" };
+        await assert.rejects(run(process.execPath, command, consumer, conflict), /temporary micro domain already exists/);
+        const report = await readFile(path.join(runRoot, conflict.QIP_E2E_EXTERNAL_RUN, "report.json"), "utf8");
+        assert.match(report, /temporary micro domain already exists/);
+        assert.doesNotMatch(report, /borrowed/);
+        platform.assertNoResidue();
+      });
+      await checkMicro(`${suite} rejects a missing borrowed domain`, async (env, platform) => {
+        await assert.rejects(run(process.execPath, command, consumer, {
+          ...env, QIP_PACKAGE_SUITE: suite, QIP_TEST_DOMAIN: "missing",
+        }), /borrowed micro domain is missing/);
+        platform.assertNoResidue();
+      });
+    }
+    await checkMicro("runtime retries a dropped route probe", async (env, platform) => {
+      platform.resetFirstProbe();
+      await run(process.execPath, args, consumer, { ...env, QIP_TEST_DOMAIN: "temporary", QIP_TEMPORARY: "1" });
+      platform.assertClean();
+    });
+    for (const mode of ["temporary", "borrowed"]) {
+      await checkMicro(`runtime recovers a lost reply on a ${mode} domain`, async (env, platform) => {
+        platform.dropDeploymentResponse();
+        await run(process.execPath, args, consumer, { ...env, QIP_TEST_DOMAIN: mode, QIP_TEMPORARY: mode === "temporary" ? "1" : "0" });
+        assert.equal(platform.deployments.length, 1, "The runner replayed a deployment after losing the reply");
+        const [{ chainId, snapshotId, domain }] = platform.deployments;
+        assert.equal(domain, mode);
+        assert.deepEqual(platform.removals, [
+          mode === "borrowed" ? { id: domain + "-" + snapshotId, chainId } : { domain },
+        ]);
+        platform.assertClean();
+      });
+    }
+    await checkMicro("runtime retains an unresolved deployment", async (env, unresolved) => {
+      unresolved.dropDeploymentResponse({ failLookup: true });
+      const runId = "lost-deployment";
+      await assert.rejects(run(process.execPath, args, consumer, {
+        ...env, QIP_TEST_DOMAIN: "temporary", QIP_TEMPORARY: "1", QIP_E2E_EXTERNAL_RUN: runId,
+      }), /Deployment cleanup is unconfirmed/);
+      assert.equal(unresolved.deployments.length, 1);
+      const [{ chainId, snapshotId, domain }] = unresolved.deployments;
+      const owned = path.join(runRoot, runId, "owned");
+      const records = (await readdir(owned)).filter((file) => file.startsWith("deployment-"));
+      assert.equal(records.length, 1);
+      assert.deepEqual(JSON.parse(await readFile(path.join(owned, records[0]), "utf8")), {
+        run: runId, kind: "deployment", id: chainId, snapshotId, domain, domainType: "MICRO", temporary: true,
+      });
+    });
+    server.corrupt();
+    try {
+      await assert.rejects(run(process.execPath, args, consumer, temporary), /answers on its deployed route: failed/);
+      server.assertClean();
+    } finally {
+      server.restore();
+    }
     server.denyRuntime(true);
     try {
       await assert.rejects(run(process.execPath, args), (error) => {

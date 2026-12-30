@@ -4,9 +4,10 @@ import { pathToFileURL } from "node:url";
 import { devices, type PlaywrightTestConfig } from "@playwright/test";
 import { ROLES } from "../env/containers.js";
 import { existsSync } from "node:fs";
-import { externalRunStateDir, setExternalSettings, type ExternalBrokers, type ExternalSettings } from "../env/external-settings.js";
+import { externalRunStateDir, setExternalSettings, type ExternalBrokers, type ExternalMicro, type ExternalSettings } from "../env/external-settings.js";
 import type { ServiceRole } from "../env/index.js";
 import type { Target } from "../env/target.js";
+import type { SuiteProject } from "../env/target-setup.js";
 import type { SuiteExtension } from "../env/suite-extension.js";
 import type { ExternalTest } from "../env/external-env.js";
 import { ensureRunToken, generateRunToken } from "../support/run-token.js";
@@ -14,7 +15,7 @@ import { validateTemporary } from "../support/test-deployment.js";
 import { packageBuild, prepareExternalFiles } from "./package-layout.js";
 
 export type { ApiAuthContext, ApiCredentials, ExternalAuth, UiAuthContext } from "../env/external-auth.js";
-export type { ExternalEnv, ExternalInfrastructure } from "../env/external-env.js";
+export type { ExternalEnv, ExternalInfrastructure, ReadEngineLogs } from "../env/external-env.js";
 export type { ExternalBrokers, ServiceRole };
 export type { SuiteExtension };
 
@@ -24,6 +25,7 @@ const groups = {
   health: { requires: [], files: ["**/external/health.spec.ts"] },
   catalog: { requires: ["runtime-catalog"], files: ["**/api/chains.spec.ts", "**/api/folders.spec.ts"] },
   runtime: { requires: runtimeServices, files: ["**/external/http-echo.spec.ts"] },
+  "runtime-micro": { requires: [...runtimeServices, "testing-service"], files: ["**/runtime/*.spec.ts"] },
   ui: { requires: ["runtime-catalog"], files: ["**/ui/chains-list.spec.ts", "**/ui/chain-properties.spec.ts"] },
   "testing-service": { requires: ["testing-service"], files: ["**/api/testing-service-mocks.spec.ts"] },
   brokers: { requires: runtimeServices, files: ["**/external/brokers.spec.ts"] },
@@ -36,6 +38,7 @@ export interface ExternalSuiteOptions {
   services: Partial<Record<ServiceRole, string | undefined>>;
   suites?: readonly ExternalSuite[];
   deployment?: ExternalSettings["deployment"];
+  micro?: ExternalMicro;
   ui?: string;
   proxy?: string;
   routePrefix?: string;
@@ -51,6 +54,47 @@ export interface ExternalSuiteOptions {
   adapter?: string;
   dedicatedStand?: true;
   kubernetes?: { namespace?: string; release?: string };
+}
+
+function microProjects(): SuiteProject[] {
+  const use = { engineKind: "micro" } as const;
+  const metadata = { group: "setup" };
+  return [
+    { name: "seed-micro", testMatch: "**/seed-micro/*.setup.ts", teardown: "seed-micro-teardown", metadata, use },
+    { name: "tooling", testMatch: "**/tooling/*.spec.ts", dependencies: ["seed-micro"], metadata, use },
+    {
+      name: "runtime-micro",
+      testMatch: groups["runtime-micro"].files,
+      grepInvert: /@classic-only/,
+      dependencies: ["tooling"],
+      fullyParallel: true,
+      use,
+    },
+    { name: "seed-micro-teardown", testMatch: "**/seed-micro/*.teardown.ts", metadata, use },
+  ];
+}
+
+function microSettings(options: ExternalSuiteOptions, suites: ExternalSuite[]): ExternalSettings["micro"] {
+  if (!suites.includes("runtime-micro")) return;
+  if (suites.length > 1 || options.projects?.length || options.target === "compose") {
+    throw new Error('Run "runtime-micro" on its own against Kubernetes.');
+  }
+  if (options.dedicatedStand !== true) throw new Error('The "runtime-micro" suite requires dedicatedStand: true.');
+  const { deployment, micro } = options;
+  if (!deployment?.domain?.trim() || deployment.domainType !== "MICRO" || deployment.temporary !== true) {
+    throw new Error('Set deployment.domain, domainType: "MICRO" and temporary: true for "runtime-micro".');
+  }
+  if (micro?.generatedRequestId !== undefined && !["uuid", "absent"].includes(micro.generatedRequestId)) {
+    throw new Error('Set micro.generatedRequestId to "uuid" or "absent", or omit it to expect a UUID.');
+  }
+  if (!micro?.engineLogs?.trim()) throw new Error('The "runtime-micro" suite requires micro.engineLogs.');
+  return {
+    domain: deployment.domain,
+    runToken: ensureRunToken(),
+    engineLogs: path.resolve(micro.engineLogs),
+    catalogUrl: httpBase(micro.catalogUrl ?? options.services["runtime-catalog"], "micro.catalogUrl"),
+    generatedRequestId: micro.generatedRequestId,
+  };
 }
 
 function httpBase(value: string | undefined, field: string): string {
@@ -131,7 +175,9 @@ export async function createExternalSuiteConfig(options: ExternalSuiteOptions): 
   const run = process.env.QIP_E2E_EXTERNAL_RUN ?? randomUUID();
   process.env.QIP_E2E_EXTERNAL_RUN = run;
   const runDir = path.join(workspace, "runs", run);
-  const target = options.target ?? "compose";
+  const micro = microSettings(options, suites);
+  const target = micro ? "k8s" : options.target ?? "compose";
+  if (micro) process.env.CIP_TARGET = target;
   const referenceStand = full ? {
     standDir: path.join(workspace, "stands", createHash("sha256").update(JSON.stringify([
       target, ROLES.map((role) => services[role]),
@@ -151,14 +197,15 @@ export async function createExternalSuiteConfig(options: ExternalSuiteOptions): 
   if (sourceRoot && !existsSync(path.join(sourceRoot, "e2e/playwright.config.ts"))) {
     throw new Error("Set sourceRoot to a platform checkout with e2e/playwright.config.ts.");
   }
+  const stateDir = referenceStand ? externalRunStateDir(referenceStand.standDir, referenceStand.runToken) : path.join(runDir, "owned");
   setExternalSettings({
-    services, ui, proxy, auth,
+    services, ui, proxy, auth, micro,
     brokers: pubsub && pubsubHost ? { ...options.brokers, pubsub: { ...pubsub, host: pubsubHost } } : options.brokers,
     infrastructure: suites.includes("infrastructure") ? path.resolve(options.infrastructure!.adapter) : undefined,
     deployment: options.deployment,
     routePrefix: (options.routePrefix ?? "routes").replace(/^\/+|\/+$/g, ""),
     run,
-    stateDir: referenceStand ? externalRunStateDir(referenceStand.standDir, referenceStand.runToken) : path.join(runDir, "owned"),
+    stateDir,
     full: referenceStand && { ...referenceStand, sourceRoot },
   });
   if (full) {
@@ -186,7 +233,9 @@ export async function createExternalSuiteConfig(options: ExternalSuiteOptions): 
   const configuredSecrets = rabbitmq || sftp || kafka?.hostSasl || (typeof kafka?.hostTls === "object");
   const protectedRun = Boolean(auth || (full && configuredSecrets)) && !sensitiveArtifacts;
   const safeArtifacts = protectedRun ? { trace: "off", screenshot: "off", video: "off" } as const : {};
-  const teardowns = new Set(reference?.projects?.map(({ teardown }) => teardown));
+  const projects = micro ? microProjects() : reference?.projects ?? [];
+  const standalone = full ? ["health" as const] : micro ? [] : suites;
+  const teardowns = new Set(projects.map(({ teardown }) => teardown));
   const outputFile = path.join(runDir, "report.json");
   const use = { ...reference?.use, ...options.config?.use };
   return {
@@ -195,16 +244,19 @@ export async function createExternalSuiteConfig(options: ExternalSuiteOptions): 
     testDir: path.join(source, "specs"),
     outputDir: path.join(runDir, "results"),
     preserveOutput: protectedRun ? "never" : "always",
-    metadata: { ...options.config?.metadata, ...reference?.metadata, qipSource: packageBuild(), qipExternal: { run, suites, full } },
+    metadata: { ...options.config?.metadata, ...reference?.metadata, ...(micro && { target }), qipSource: packageBuild(), qipExternal: { run, suites, full } },
     retries: 0,
     workers: options.config?.workers ?? 4,
     timeout: options.config?.timeout ?? 120_000,
     reporter: protectedRun
-      ? [[path.join(source, "portable/external-reporter.ts"), { outputFile, suiteDir: full ? path.join(source, "specs") : undefined }]]
+      ? [[path.join(source, "portable/external-reporter.ts"), {
+        outputFile, suiteDir: full || micro ? path.join(source, "specs") : undefined,
+        microJournal: path.relative(runDir, path.join(stateDir, ".e2e-k8s-micro-corpus.json")).split(path.sep).join("/"),
+      }]]
       : options.config?.reporter ?? [["list"], ["json", { outputFile }]],
     use: { ...use, ...safeArtifacts },
     projects: [
-      ...(reference?.projects ?? []).map((project) => ({
+      ...projects.map((project) => ({
         ...project,
         testDir: path.resolve(source, project.testDir ?? "specs"),
         metadata: {
@@ -213,7 +265,7 @@ export async function createExternalSuiteConfig(options: ExternalSuiteOptions): 
         },
         use: { ...project.use, ...safeArtifacts },
       })),
-      ...(full ? ["health" as const] : suites).map((name) => ({
+      ...standalone.map((name) => ({
         name,
         testMatch: groups[name].files,
         ...(name === "health" ? { metadata: { stack: false } } : {}),

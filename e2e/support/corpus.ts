@@ -36,7 +36,8 @@ import { expect, test, type APIResponse } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Catalog, DEFAULT_DOMAIN, type LoggingProperties } from "./catalog.js";
+import { Catalog, DEFAULT_DOMAIN, fail, type LoggingProperties } from "./catalog.js";
+import type { Named } from "./catalog-types.js";
 import {
   assembleCorpus,
   assembleTrees,
@@ -59,7 +60,8 @@ import type { Env } from "../env/index.js";
 import type { SuiteWorkerOptions } from "../env/target-setup.js";
 import { MICRO_CORPUS_STATE_FILE, MICRO_REDEPLOY_STATE_FILE } from "../env/k8s.js";
 import { microCaseFailed, noteChain } from "./diagnostics.js";
-import { keepEntities } from "./fixtures.js";
+import { deleteSessionsOfChains, keepEntities, sessionsOfRun } from "./fixtures.js";
+import { ApiAuthorizationError, assertExternalAuthorized } from "../env/external-auth.js";
 import { tokenized } from "./run.js";
 import type { EndpointMockReference } from "./testing-service.js";
 import { readStateFile, writeStateFile } from "./state-file.js";
@@ -288,11 +290,46 @@ export function serviceTrees(run: string): Array<[string, RenderedTree]> {
   return chainFixtureNames(SERVICE_FIXTURE_DIR).map((name) => [name, renderFixture(SERVICE_FIXTURE_DIR, name, run)]);
 }
 
+type ImportProgress = (state: Pick<MicroCorpus, "services" | "chains" | "pendingImport" | "importInFlight">) => void;
+
+type ImportRow = { id: string; status: string };
+
+async function importBatch<T extends Named>(
+  items: T[],
+  submit: () => Promise<APIResponse>,
+  rowsOf: (response: APIResponse) => Promise<ImportRow[]>,
+  record?: (created: T[], pending: T[], inFlight?: true) => void,
+): Promise<ImportRow[]> {
+  record?.([], items, true);
+  let response: APIResponse;
+  try {
+    response = await submit();
+    if (record) assertExternalAuthorized(response.status(), "runtime-catalog");
+  } catch (error) {
+    if (error instanceof ApiAuthorizationError) record?.([], []);
+    throw error;
+  }
+  // HTTP 207 carries a receipt for each item, even though setup must fail.
+  if (response.status() !== 200 && response.status() !== 207) await fail(response, "POST", response.url());
+  const rows = await rowsOf(response);
+  if (record) {
+    const ids = new Set(rows.filter((row) => row.status === "CREATED").map((row) => row.id));
+    record(items.filter(({ id }) => ids.has(id)), items.filter(({ id }) => !ids.has(id)));
+  }
+  expect(response.status(), "Every fixture must import successfully").toBe(200);
+  return rows;
+}
+
+async function requireRemoved(response: APIResponse): Promise<void> {
+  if (response.status() !== 404 && !response.ok()) await fail(response, "DELETE", response.url());
+}
+
 /** Imports the services, one archive per kind through that kind's import, and asserts it created each of them. */
 export async function importServices(
   catalog: Catalog,
   trees: ReadonlyArray<readonly [string, RenderedTree]>,
   archiveName: string,
+  progress?: ImportProgress,
 ): Promise<SeededService[]> {
   const seeded: SeededService[] = [];
   for (const [kind, path] of Object.entries(SERVICE_IMPORTS) as Array<[DocumentKind, string]>) {
@@ -304,9 +341,13 @@ export async function importServices(
       id: each.id,
       name: String(each.document.name),
     }));
-    const response = await catalog.importArchive(path, assembled.archive, `${kind}-${archiveName}`);
-    expect(response.status(), `${path} answered ${response.status()}: ${await response.text()}`).toBe(200);
-    const rows = (await response.json()) as Array<{ id: string; status: string }>;
+    const rows = await importBatch(
+      services,
+      () => catalog.importArchive(path, assembled.archive, `${kind}-${archiveName}`),
+      (response) => response.json(),
+      progress && ((created, pendingImport, importInFlight) =>
+        progress({ services: [...seeded, ...created], chains: [], pendingImport, importInFlight })),
+    );
     expect(
       rows.map((row) => `${row.id} ${row.status}`).sort(),
       `the delete before the import is what makes every row CREATED: ${JSON.stringify(rows)}`,
@@ -326,29 +367,38 @@ async function importCorpus(
   fixtures: readonly string[],
   services: ReadonlyArray<readonly [string, RenderedTree]>,
   archiveName: string,
+  progress?: ImportProgress,
 ): Promise<{ chains: SeedChain[]; services: SeededService[] }> {
   const chains = assembled.documents.map((each, index) => describe(fixtures[index], each.document));
 
   // Rule 5 of the spec rules, applied to the seed: the ids are fixed, so an import over yesterday's
   // corpus is an update and every assertion below would hold without anything having been created.
   // The chains go first, since they call the services.
-  for (const chain of chains) await catalog.deleteChain(chain.id).catch(() => {});
+  for (const chain of chains) {
+    if (progress) await requireRemoved(await catalog.raw("delete", `/v1/chains/${chain.id}`));
+    else await catalog.deleteChain(chain.id).catch(() => {});
+  }
   for (const [name, tree] of services) {
     const { kind, id } = readFixtureDocument(name, tree);
-    await deleteService(catalog, kind, id).catch(() => {});
+    if (progress) await requireRemoved(await deleteServiceRaw(catalog, kind, id));
+    else await deleteService(catalog, kind, id).catch(() => {});
   }
-  const seeded = await importServices(catalog, services, `services-${archiveName}`);
+  const seeded = await importServices(catalog, services, `services-${archiveName}`, progress);
 
-  const response = await catalog.importChains(assembled.archive, archiveName, { timeout: corpusRequestTimeout(chains.length) });
-  expect(response.status(), `the corpus import answered ${response.status()}`).toBe(200);
-  const imported = (await response.json()) as { chains: Array<{ id: string; status: string }> };
+  const rows = await importBatch(
+    chains,
+    () => catalog.importChains(assembled.archive, archiveName, { timeout: corpusRequestTimeout(chains.length) }),
+    async (response) => (await response.json()).chains,
+    progress && ((created, pendingImport, importInFlight) =>
+      progress({ services: seeded, chains: created, pendingImport, importInFlight })),
+  );
 
   expect(
-    imported.chains.map((each) => each.id).sort(),
+    rows.map((each) => each.id).sort(),
     "the import wrote a different set of chains than the corpus declares",
   ).toEqual(chains.map((each) => each.id).sort());
   expect(
-    imported.chains.filter((each) => each.status !== "CREATED"),
+    rows.filter((each) => each.status !== "CREATED"),
     "the delete before the import is what makes every row CREATED",
   ).toEqual([]);
   return { chains, services: seeded };
@@ -406,10 +456,16 @@ export async function deployCorpus(catalog: Catalog, chains: readonly SeedChain[
 }
 
 /** Deploys `chains` to the micro domain `domain` in one call, and returns once the catalog has accepted every one. */
-export async function deployToMicroDomain(catalog: Catalog, domain: string, chains: readonly DeployedChain[]): Promise<void> {
+export async function deployToMicroDomain(
+  catalog: Catalog,
+  domain: string,
+  chains: readonly DeployedChain[],
+  recordCreated?: (ids: string[]) => void,
+): Promise<void> {
   const rows = await catalog.deployChains(chains.map((each) => each.id), [domain], {
     timeout: corpusRequestTimeout(chains.length),
   });
+  recordCreated?.(rows.filter((row) => row.status === "CREATED").map((row) => row.chainId));
   expect(
     rows.map((row) => `${row.chainId} ${row.status}${row.errorMessage ? `: ${row.errorMessage}` : ""}`).sort(),
     "v2 /bulk drops an unknown id silently, so every chain needs one CREATED row",
@@ -495,6 +551,7 @@ export async function waitForRoutes(
   message = "seed chains whose route never began to answer",
 ): Promise<void> {
   const routed = chains.filter((each) => each.contextPath !== "");
+  const portableMicro = externalSettings()?.micro;
   const history = new Map<string, number[]>(routed.map((each) => [each.name, []]));
   let missing: string[] = [];
   try {
@@ -505,7 +562,11 @@ export async function waitForRoutes(
           for (const chain of routed) {
             const status = await fetch(env.chainUrl(chain.contextPath), { method: "GET" })
               .then((response) => response.status)
-              .catch(() => 0);
+              .catch((cause: unknown) => {
+                if (cause instanceof ApiAuthorizationError) throw cause;
+                return 0;
+              });
+            if (portableMicro) assertExternalAuthorized(status, "engine");
             history.get(chain.name)?.push(status);
             if (status !== 200 && status !== 405) failing.push(chain.name);
           }
@@ -559,7 +620,7 @@ export function writeCorpusState(corpus: SeededCorpus): void {
  * success, and satisfies the dependency, so every spec downstream fails for want of a corpus and
  * the diagnosis lands on the wrong file.
  */
-export function readCorpusState(): SeededCorpus {
+export function readClassicCorpusState(): SeededCorpus {
   const corpus = readStateFile<SeededCorpus>(CORPUS_STATE_FILE);
   if (!corpus) {
     throw new Error(
@@ -598,9 +659,17 @@ export function projectUse(): ProjectUse {
   return test.info().project.use as ProjectUse;
 }
 
-/** The micro copy a micro project reads, or `undefined` on classic, the default engine kind. */
-function microCopyOf(use: ProjectUse): MicroCorpus | undefined {
-  return use.engineKind === "micro" ? readMicroCorpusState(use.microDomainState) : undefined;
+export function readCorpusState(use: ProjectUse = projectUse()): SeededCorpus & { domain: string } {
+  if (use.engineKind !== "micro") return { ...readClassicCorpusState(), domain: DEFAULT_DOMAIN };
+
+  const corpus = readMicroCorpusState(use.microDomainState);
+  // Local --no-deps runs can reuse a kept seed. External runs have a directory per token.
+  const settings = externalSettings();
+  const expected = settings?.full?.runToken ?? settings?.micro?.runToken ?? settings?.run;
+  if (expected && corpus.run !== expected) {
+    throw new Error(`The micro corpus belongs to run ${corpus.run}. Expected run ${expected}.`);
+  }
+  return corpus;
 }
 
 /** The corpus copy a project's engine runs, and the fixture names that copy has to hold. */
@@ -617,11 +686,8 @@ export interface ProjectCorpus {
  * that lists the corpus reads the engine kind nowhere else. Both copies hold every corpus fixture.
  */
 export function projectCorpus(use: ProjectUse = projectUse()): ProjectCorpus {
-  const micro = microCopyOf(use);
-  const fixtures = corpusFixtureNames().sort();
-  return micro
-    ? { chains: micro.chains, fixtures, domain: micro.domain }
-    : { chains: readCorpusState().chains, fixtures, domain: DEFAULT_DOMAIN };
+  const { chains, domain } = readCorpusState(use);
+  return { chains, domain, fixtures: corpusFixtureNames().sort() };
 }
 
 /**
@@ -632,10 +698,9 @@ export function projectCorpus(use: ProjectUse = projectUse()): ProjectCorpus {
  * anything for that to happen.
  */
 export function seedChain(corpus: SeededCorpus, fixture: string): SeedChain {
-  const micro = microCopyOf(projectUse());
-  const found = (micro ?? corpus).chains.find((each) => each.fixture === fixture);
+  const found = corpus.chains.find((each) => each.fixture === fixture);
   if (!found) {
-    throw new Error(`the ${micro ? "micro copy" : "seeded corpus"} holds no chain from fixture ${fixture}`);
+    throw new Error(`The corpus for run ${corpus.run} has no chain for fixture ${fixture}.`);
   }
   noteChain({ id: found.id, name: found.name, contextPath: found.contextPath });
   return found;
@@ -657,21 +722,19 @@ export function triggerOf(fixture: string): EndpointMockReference {
 async function deleteSeedChains(
   catalog: Catalog,
   chains: readonly { id: string; name: string }[],
-  failures: string[],
-  options: { undeployFirst: boolean },
+  failures: Error[],
+  options: { undeployFirst: boolean; loggingStarted?: number },
 ): Promise<void> {
   // Chain ids whose Consul key survived, and which are therefore not deleted below.
   const kept = new Set<string>();
-  for (const chain of chains) {
+  for (const chain of chains.slice(0, options.loggingStarted)) {
     // The key first, the way `releaseChains` in `support/cleanup.ts` orders the same two hops.
     // `ChainRuntimePropertiesService.deleteCustomRuntimeProperties` has exactly one caller, the
     // controller: neither a chain delete nor a folder delete removes what `saveLoggingProperties`
     // wrote, so every seeded chain would otherwise leave a Consul key under an id that no longer
     // exists — fifteen of them per run, and the run would report a clean stack over all of them.
     await catalog.deleteLoggingProperties(chain.id).catch((cause: unknown) => {
-      failures.push(
-        `${chain.name} (${chain.id}) kept its logging properties, so it was kept: ${String(cause)}`,
-      );
+      failures.push(new Error(`${chain.name} (${chain.id}) kept its logging properties, so it was kept: ${String(cause)}`, { cause }));
       kept.add(chain.id);
     });
     if (!options.undeployFirst) continue;
@@ -682,23 +745,26 @@ async function deleteSeedChains(
       );
     });
   }
+  await deleteImportedChains(catalog, chains.filter(({ id }) => !kept.has(id)), failures);
+}
+
+async function deleteImportedChains(catalog: Catalog, chains: readonly Named[], failures: Error[]): Promise<void> {
   // One call per chain rather than `POST /v1/chains/bulk-delete`, which deletes each id inside
   // `try { … } catch (Exception e) { log.error(…) }` and answers 204 whatever happened
   // (`ChainController.java:273`). A chain it could not delete would pass for deleted, the state
   // file naming it would go, and the next run would find fifteen chains nothing points at.
   for (const chain of chains) {
-    if (kept.has(chain.id)) continue;
     await catalog.deleteChain(chain.id).catch((cause: unknown) => {
-      failures.push(`${chain.name} (${chain.id}) was not deleted: ${String(cause)}`);
+      failures.push(new Error(`${chain.name} (${chain.id}) was not deleted: ${String(cause)}`, { cause }));
     });
   }
 }
 
 /** Deletes the services the corpus chains call, after the chains, and adds a line to `failures` for each one left. */
-async function deleteSeedServices(catalog: Catalog, services: readonly SeededService[], failures: string[]): Promise<void> {
+async function deleteSeedServices(catalog: Catalog, services: readonly SeededService[], failures: Error[]): Promise<void> {
   for (const service of services) {
     await deleteService(catalog, service.kind, service.id).catch((cause: unknown) => {
-      failures.push(`the service ${service.name} (${service.id}) was not deleted: ${String(cause)}`);
+      failures.push(new Error(`the service ${service.name} (${service.id}) was not deleted: ${String(cause)}`, { cause }));
     });
   }
 }
@@ -726,12 +792,12 @@ export async function teardownCorpus(catalog: Catalog, corpus: SeededCorpus): Pr
     return;
   }
 
-  const failures: string[] = [];
+  const failures: Error[] = [];
   await deleteSeedChains(catalog, corpus.chains, failures, { undeployFirst: true });
   await deleteSeedServices(catalog, corpus.services, failures);
 
   await catalog.deleteCommonVariables([placeholderVariable(corpus.run)]).catch((cause: unknown) => {
-    failures.push(`the variable ${placeholderVariable(corpus.run)} was not deleted: ${String(cause)}`);
+    failures.push(new Error(`the variable ${placeholderVariable(corpus.run)} was not deleted: ${String(cause)}`, { cause }));
   });
 
   if (failures.length === 0) {
@@ -739,7 +805,7 @@ export async function teardownCorpus(catalog: Catalog, corpus: SeededCorpus): Pr
     return;
   }
   throw new Error(
-    `the seed teardown left chains of run ${corpus.run} on the stack: ${failures.join("; ")}. ` +
+    `the seed teardown left chains of run ${corpus.run} on the stack: ${failures.map((error) => error.message).join("; ")}. ` +
       `${CORPUS_STATE_FILE} is kept, because it is what still names them.`,
   );
 }
@@ -751,6 +817,13 @@ export async function teardownCorpus(catalog: Catalog, corpus: SeededCorpus): Pr
 /** The micro copy of the corpus, and the micro domain it is deployed to. */
 export interface MicroCorpus extends SeededCorpus {
   domain: string;
+  // Present until all imports pass, even between requests when no reply is pending.
+  pendingImport?: Named[];
+  importInFlight?: true;
+  // Logging writes run in chain order. The last request can lose its response.
+  loggingStarted?: number;
+  variableStarted?: true;
+  bulk?: { created?: string[] };
 }
 
 /** The micro domain of a run. It carries the run token, so the sweep finds a domain a run left. */
@@ -797,7 +870,8 @@ export function corpusChainNames(): string[] {
 
 /** Every chain fixture of the corpus, rendered with `run` and turned into the micro copy. */
 export async function microCorpusTrees(run: string): Promise<Array<[string, RenderedTree]>> {
-  return (await fixtureTrees(corpusChainNames(), run)).map(([name, tree]) => [name, microCopy(name, tree)]);
+  const catalogUrl = externalSettings()?.micro?.catalogUrl;
+  return (await fixtureTrees(corpusChainNames(), run)).map(([name, tree]) => [name, microCopy(name, tree, catalogUrl)]);
 }
 
 /** Every service fixture rendered with `run` and turned into the micro copy, which the micro chains call. */
@@ -807,16 +881,19 @@ export function microServiceTrees(run: string): Array<[string, RenderedTree]> {
 
 /**
  * Imports the micro copy, raises its logging, deploys it to the run's micro domain, and returns once
- * every route answers through the proxy.
+ * every route answers.
  *
- * `env` has to be a micro `Env`: it reads the domain from the state file, which is written before
- * the deploy, so a teardown after a failed deploy still finds the domain.
+ * The reference adapter reads the domain from the state file. External callers must point
+ * services.engine at the domain they reserve for this run.
  */
 export async function seedMicroCorpus(
   catalog: Catalog,
   env: Env,
   run: string,
+  domain = microDomainName(run),
+  file = MICRO_CORPUS_STATE_FILE,
 ): Promise<{ corpus: MicroCorpus; readyMs: number }> {
+  const portable = externalSettings()?.micro;
   const trees = await microCorpusTrees(run);
   const fixtures = trees.map(([name]) => name);
   const { chains, services } = await importCorpus(
@@ -825,35 +902,42 @@ export async function seedMicroCorpus(
     fixtures,
     microServiceTrees(run),
     `seed-micro-${run}.zip`,
+    portable ? ({ services, chains, pendingImport = [], importInFlight }) => writeStateFile(file, {
+      run, domain, services, chains, importInFlight, pendingImport: pendingImport.map(({ id, name }) => ({ id, name })),
+    }) : undefined,
   );
-  const corpus: MicroCorpus = { run, domain: microDomainName(run), chains, services };
-  writeMicroCorpusState(corpus);
+  const corpus: MicroCorpus = { run, domain, chains, services };
+  const record = (update: Pick<MicroCorpus, "loggingStarted" | "variableStarted" | "bulk">) => {
+    if (portable) writeStateFile(file, Object.assign(corpus, update));
+  };
+  if (!portable) writeStateFile(file, corpus);
 
-  for (const chain of chains) await catalog.saveLoggingProperties(chain.id, seedLogging(chain.fixture));
+  for (const [index, chain] of chains.entries()) {
+    record({ loggingStarted: index + 1 });
+    await catalog.saveLoggingProperties(chain.id, seedLogging(chain.fixture));
+  }
   // The build compiles the masked fields into the Integration, so the field exists before the deploy.
   const masked = chains.find((each) => each.fixture === MASKED_FIXTURE);
   if (masked) await catalog.createMaskedField(masked.id, MASKED_FIELD);
   // The micro engine substitutes placeholders once, when the domain loads its routes. `seed` writes
   // the same variable, and runs in parallel, so this seed cannot rely on it.
+  record({ variableStarted: true });
   await catalog.addCommonVariables({ [placeholderVariable(run)]: placeholderValue(run) });
 
+  record({ bulk: {} });
   const deployedAt = Date.now();
-  await deployToMicroDomain(catalog, corpus.domain, chains);
+  await deployToMicroDomain(catalog, corpus.domain, chains, (created) => record({ bulk: { created } }));
 
   await waitForRoutes(
     env,
     chains,
     MICRO_READY_TIMEOUT,
-    `micro chains whose route never began to answer on ${corpus.domain}. The case attaches the pod's ` +
+    portable ? "Micro routes did not become ready. Check services.engine, routePrefix and the engine logs for this run."
+      : `micro chains whose route never began to answer on ${corpus.domain}. The case attaches the pod's ` +
       `log, its description, and the Integration; if no pod started, read the camel-k operator log ` +
       `(e2e/k8s/README.md, camel-k)`,
   );
   return { corpus, readyMs: Date.now() - deployedAt };
-}
-
-/** Writes the micro copy where `seedChain` and the micro `Env` read it. */
-function writeMicroCorpusState(corpus: MicroCorpus): void {
-  writeStateFile(MICRO_CORPUS_STATE_FILE, corpus);
 }
 
 /** The micro copy `file` records, or a failure naming its seed rather than the spec that asked. */
@@ -868,45 +952,94 @@ export function readMicroCorpusState(file: string = MICRO_CORPUS_STATE_FILE): Mi
   return corpus;
 }
 
+async function checkMicroOwnership(catalog: Catalog, corpus: MicroCorpus): Promise<Named[]> {
+  const groups = await Promise.all([
+    catalog.listChains(), catalog.listSystems(), catalog.listContextSystems(), catalog.listMcpSystems(),
+  ]);
+  const names = new Map(groups.flat().map(({ id, name }) => [id, name]));
+  const mismatches = [...corpus.chains, ...corpus.services].filter(({ id, name }) => names.get(id) !== name);
+  if (mismatches.length) {
+    const details = mismatches.map(({ name, id }) => `${name} (${id})`).join(", ");
+    throw new Error(`Cleanup failed for micro corpus. Ownership mismatches (${mismatches.length}). Check ownership of ${details}.`);
+  }
+  // The catalog can still commit an uploaded archive after the runner loses the connection.
+  if (corpus.importInFlight) return corpus.pendingImport ?? [];
+  return corpus.pendingImport?.filter(({ id }) => names.has(id)) ?? [];
+}
+
 /**
  * Deletes the micro copy's logging properties, its chains, the services they call, the placeholder
- * variable, and then its domain. `E2E_KEEP=1` leaves all five, and so does a failed micro case of
- * the run (`microCaseFailed`). Deleting the variable `seed` also wrote is harmless: a deployed chain
- * keeps the value it resolved, and the second delete of a name is a no-op.
+ * variable, and then its domain. Only the reference suite keeps them for E2E_KEEP or a failed
+ * micro case. Standalone runs always attempt cleanup using the recorded progress.
  *
  * A chain whose logging properties survived is kept, for the reason `teardownCorpus` keeps one. The
  * domain goes last, with `DELETE /v1/catalog/domains/{domainName}`, and the state file only once
  * nothing failed.
  */
-export async function teardownMicroCorpus(catalog: Catalog, corpus: MicroCorpus): Promise<void> {
-  if (keepEntities()) {
+export async function teardownMicroCorpus(catalog: Catalog, corpus: MicroCorpus, file = MICRO_CORPUS_STATE_FILE): Promise<void> {
+  const portable = externalSettings()?.micro;
+  if (!portable && keepEntities()) {
     console.log(
       `[keep] ${corpus.chains.length} micro chains and domain ${corpus.domain} left behind for run ` +
         `${corpus.run}`,
     );
     return;
   }
-  if (microCaseFailed(corpus.run)) {
+  if (!portable && microCaseFailed(corpus.run)) {
     console.log(`[keep] a micro case of run ${corpus.run} failed, so domain ${corpus.domain} stays for the cluster dump`);
     return;
   }
 
-  const failures: string[] = [];
-  await deleteSeedChains(catalog, corpus.chains, failures, { undeployFirst: false });
+  const unconfirmed = portable ? await checkMicroOwnership(catalog, corpus) : [];
+  const failures: Error[] = [];
+  await deleteSeedChains(catalog, corpus.chains, failures, {
+    undeployFirst: false, loggingStarted: portable ? corpus.loggingStarted ?? 0 : undefined,
+  });
   await deleteSeedServices(catalog, corpus.services, failures);
-  await catalog.deleteCommonVariables([placeholderVariable(corpus.run)]).catch((cause: unknown) => {
-    failures.push(`the variable ${placeholderVariable(corpus.run)} was not deleted: ${String(cause)}`);
-  });
-  await catalog.deleteCustomResource(corpus.domain).catch((cause: unknown) => {
-    failures.push(`the micro domain ${corpus.domain} was not deleted: ${String(cause)}`);
-  });
-
-  if (failures.length === 0) {
-    fs.rmSync(MICRO_CORPUS_STATE_FILE, { force: true });
-    return;
+  if (!portable || corpus.variableStarted) {
+    await catalog.deleteCommonVariables([placeholderVariable(corpus.run)]).catch((cause: unknown) => {
+      failures.push(new Error(`the variable ${placeholderVariable(corpus.run)} was not deleted: ${String(cause)}`, { cause }));
+    });
   }
-  throw new Error(
-    `the seed-micro teardown left entities of run ${corpus.run} on the stack: ${failures.join("; ")}. ` +
-      `${MICRO_CORPUS_STATE_FILE} is kept, because it is what still names them.`,
-  );
+  // The operator can create the domain even if the runner loses the bulk response.
+  if (!portable || corpus.bulk) {
+    await catalog.deleteCustomResource(corpus.domain).catch((cause: unknown) => {
+      failures.push(new Error(`the micro domain ${corpus.domain} was not deleted: ${String(cause)}`, { cause }));
+    });
+  }
+
+  let verification: Error | undefined;
+  if (portable && corpus.bulk) {
+    try {
+      await verifyMicroCleanup(catalog, corpus);
+    } catch (cause) {
+      verification = new Error("Could not verify domain and session cleanup.", { cause });
+    }
+  }
+
+  if (unconfirmed.length || failures.length || verification) {
+    const summary = [
+      unconfirmed.length && `Unconfirmed imports (${unconfirmed.length}).`,
+      failures.length && `Failed removals (${failures.length}).`,
+      verification?.message,
+    ].filter(Boolean).join(" ");
+    const details = unconfirmed.map(({ name, id }) => `unconfirmed import of ${name} (${id})`);
+    const reason = [...details, ...failures.map((error) => error.message)].join("; ");
+    throw new Error(`Cleanup failed for micro corpus. ${summary}${reason ? ` ${reason}.` : ""} See ${file}.`, {
+      cause: failures.find((error) => error.cause instanceof ApiAuthorizationError)?.cause ?? verification?.cause,
+    });
+  }
+  fs.rmSync(file, { force: true });
+}
+
+async function verifyMicroCleanup(catalog: Catalog, corpus: MicroCorpus): Promise<void> {
+  await expect.poll(async () => (await catalog.listDomains()).map(({ name }) => name), {
+    timeout: DEPLOY_TIMEOUT,
+  }).not.toContain(corpus.domain);
+  await waitForUndeployed(catalog, corpus.chains);
+  const recorded = await sessionsOfRun(corpus.run);
+  const ids = new Set(corpus.chains.map(({ id }) => id));
+  const owned = recorded.filter(({ id }) => ids.has(id));
+  if (owned.length) await deleteSessionsOfChains(owned.map(({ id }) => id));
+  expect(await sessionsOfRun(corpus.run)).toEqual([]);
 }

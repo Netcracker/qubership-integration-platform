@@ -46,7 +46,7 @@
  */
 import type { APIResponse } from "@playwright/test";
 import { test, expect } from "../../support/fixtures.js";
-import { ENGINE_CASE_TIMEOUT, projectCorpus, readCorpusState, seedChain } from "../../support/corpus.js";
+import { ENGINE_CASE_TIMEOUT, projectCorpus, readClassicCorpusState, readCorpusState, seedChain } from "../../support/corpus.js";
 import { microId } from "../../fixtures/templating.js";
 import { element } from "../../support/sessions.js";
 import { tokenized } from "../../support/run.js";
@@ -76,7 +76,7 @@ const CRON_FIXTURE = "scheduler-basic";
 
 /** The ids of the cron chain's classic copy and of its micro copy; a list can carry either. */
 function cronChainIds(): Set<string> {
-  const classic = readCorpusState().chains.find((each) => each.fixture === CRON_FIXTURE);
+  const classic = readClassicCorpusState().chains.find((each) => each.fixture === CRON_FIXTURE);
   if (!classic) throw new Error(`the seeded corpus holds no chain from fixture ${CRON_FIXTURE}`);
   return new Set([classic.id, microId(classic.id)]);
 }
