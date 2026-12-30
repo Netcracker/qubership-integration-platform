@@ -233,16 +233,17 @@ To add API specification into existing specification group:
 
 ### Add Environment
 
-There are several environments might be created for single service, but **only one** environment can be active. To add new environment to the external service, click the name of existing service, navigate to "**Environment**" tab and complete next steps:
+There are several environments might be created for single service, but **only one** environment can be active. To add new environment to the external service, click the name of existing service, navigate to the **Environments** tab and complete next steps:
 
-1. Click **"Add Environment"** button.
+1. Click **Add Environment**. The **Add Environment** dialog opens.
 2. Specify the **Name** - suitable name for environment (e.g. QA).
 3. Specify the **Labels** - optional parameters which allows to define the necessary label(s) for environment using (e.g. Development, Production, etc.).
-4. Only for **kafka** or **amqp** protocol, choose **Source type:** **MaaS** or **Manual**.
-5. Specify environment **Address**, which defines the URL for the current environment. For an external HTTP service, you can enter a design-time variable such as `#{API_BASE}`. See [Variables](../../03__Admin_Tools/2__Variables/readme.md) for secured references and when to redeploy. This field is disabled, when Source type is "MaaS" or route registration on **Egress** is disabled in global environment settings.
+4. For **kafka** or **amqp** protocols, select **Manual** or **MaaS** with the radio buttons in **Source type**. For other protocols, the **Source type** options are disabled.
+5. Specify environment **Address**, which defines the URL for the current environment. For an external HTTP service, you can enter a design-time variable such as `#{API_BASE}`. See [Variables](../../03__Admin_Tools/2__Variables/readme.md) for secured references and when to redeploy. The field is hidden when **MaaS** is selected and inactive when route registration on **Egress** is disabled in global environment settings.
 6. Add **properties**:
-  - To add new property, click the icon ![right](img/right.svg) near the section **"Properties"**, press button ![plus](img/plus.svg), enter suitable data and click **`Enter`**.
-  - To bulk create/update of environment properties, turn on the slider **"Show as key-value"**, put pairs of property name and value and click **`Enter`**. See the format below:
+  - Expand **Properties** using the ![right](img/right.svg) icon and select the **Table** or **Text** view.
+  - In **Table**, click ![plus](img/plus.svg) (**Add property**) to add a new property. The property appears at the top of the table in edit mode. Enter its key and value, pressing **`Enter`** after each cell. The table scrolls when it has more rows than fit in the dialog.
+  - In **Text**, edit the properties as `key=value;` pairs, one pair per line. The **+** button is disabled in this view.
   ```text
   property1_name=property1_value;
   property2_name=property2_value;
@@ -258,7 +259,7 @@ When environment is saved, it will be available under the environment tab. The e
 - **Used by** - the list of chains where service environment is being used.
 - Button with **"Bin"** icon ![delete](img/delete.svg) - delete the environment.
 
-The environment could be easily modified by clicking the name of the environment, updating the parameters and confirming (saving) the changes via **"Save"** button.
+To edit an environment, click its name. The **Edit Environment** dialog opens with the environment values filled in. Update the parameters and click **"Save"**.
 Default properties are unique for different protocols and described below:
 
 #### http

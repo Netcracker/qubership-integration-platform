@@ -253,20 +253,21 @@ To update the environment for Inner Cloud Service, follow the steps specified be
 
 1. Find appropriate service, which for you want to update the environment settings.
 2. Click the name of the service.
-3. Navigate to **"Environment"** tab.
-4. Click the name of the environment.
+3. Navigate to the **Environments** tab.
+4. Click the name of the environment. The **Edit Environment** dialog opens with the environment values filled in.
 5. Specify or update the fields (described below) according to your needs:
     1. **Name** - mandatory name for environment.
-    2. **Source type** (only for _**kafka**_ or _**amqp**_ protocol) - it would be either **MaaS** or **Manual**.
-    3. **Address** - defines the URL for the current environment. Field is editable if Manual source type has been selected.
+    2. **Source type** (only for **kafka** or **amqp** protocols) - select **Manual** or **MaaS** with the radio buttons. For other protocols, the options are disabled.
+    3. **Address** - defines the URL for the current environment. The field is hidden when **MaaS** is selected and editable when **Manual** is selected.
     4. **Properties** - section to manage properties for the environment:
-        - To add new property, click the icon ![right](img/right.svg) near the section **"Properties"**, press button ![plus](img/plus.svg), enter suitable data and click **`Enter`**.
-        - To bulk create/update of environment properties, turn on the slider **"Show as key-value"**, put pairs of property name and value and click **`Enter`**. See the format below:
+        - Expand **Properties** using the ![right](img/right.svg) icon and select the **Table** or **Text** view.
+        - In **Table**, click ![plus](img/plus.svg) (**Add property**) to add a new property. The property appears at the top of the table in edit mode. Enter its key and value, pressing **`Enter`** after each cell. The table scrolls when it has more rows than fit in the dialog.
+        - In **Text**, edit the properties as `key=value;` pairs, one pair per line. The **+** button is disabled in this view.
         ```text
         property1_name=property1_value;
         property2_name=property2_value;
         ```
-6. Click **"Save"** or shortcut combination of **`Ctrl+Enter`**.
+6. Click **"Save"**.
 
 Default properties are unique for different protocols and described below:
 #### http

@@ -246,18 +246,19 @@ To update the environment for the implemented service, follow the steps specifie
 
 1. Find appropriate service, which for you want to update the environment settings.
 2. Click the name of the service.
-3. Navigate to **"Environment"** tab.
-4. Click the name of the environment.
+3. Navigate to the **Environments** tab.
+4. Click the name of the environment. The **Edit Environment** dialog opens with the environment values filled in.
 5. Specify or update the fields (described below) according to your needs.
 6. Click **"Save"**.
 
-Below you can find the detailed information of all available parameters for the Environment, opened in Edit mode:
+Below you can find the detailed information of all available parameters in the **Edit Environment** dialog:
 
 - **Name** - mandatory name for environment.
 - **Address** - defines the first part of the path for given chain. Base path and operation under the related HTTP Trigger form the finalized endpoint.
 - **Properties** - section to manage properties for the environment:
-  - To add new property, click the icon ![right](img/right.svg) near the section **"Properties"**, press button ![plus](img/plus.svg), enter suitable data and click **Save** button.
-  - To bulk create/update of environment properties, turn on the slider **"Show as key-value"**, put pairs of property name and value and click **`Enter`**. See the format below:
+  - Expand **Properties** using the ![right](img/right.svg) icon and select the **Table** or **Text** view.
+  - In **Table**, click ![plus](img/plus.svg) (**Add property**) to add a new property. The property appears at the top of the table in edit mode. Enter its key and value, pressing **`Enter`** after each cell. The table scrolls when it has more rows than fit in the dialog.
+  - In **Text**, edit the properties as `key=value;` pairs, one pair per line. The **+** button is disabled in this view.
     ```text
     property1_name=property1_value;
     property2_name=property2_value;

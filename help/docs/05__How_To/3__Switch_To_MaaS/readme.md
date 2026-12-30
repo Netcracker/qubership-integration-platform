@@ -23,7 +23,7 @@ When elements are settled correctly (read next sections for more details),Cloud 
 To enable communication with MaaS in CIP, please follow simple steps mentioned below.
 
 - When working with **Service Call** and **AsyncAPI Trigger**:
-  - Go to your **service**, edit the environment and switch **Source type** to MaaS. Click "**Restore defaults**" button and save the changes to proceed with default settings or add additional properties for specific scenarios if required.
+  - Go to your **service**, open the **Environments** tab, click the environment name, and select **MaaS** in **Source type**. This option is available for **kafka** and **amqp** services. The **Address** field is hidden when **MaaS** is selected. Add any required properties and click **Save**. For MaaS, the MaaS classifier supplies the connection parameters when you create a chain snapshot.
   - For **Service Call** element make sure that you've selected correct service (already configured for MaaS via Environment page) and specify parameters according to [Service Call](../../01__Chains/1__Graph/1__Elements_Library/7__Senders/6__Service_Call/readme.md) page.
   - For **AsyncAPI Trigger** element make sure that you've selected correct service (already configured for MaaS via Environment page) and specify parameters according to [AsyncAPI Trigger](../../01__Chains/1__Graph/1__Elements_Library/6__Triggers/3__AsyncAPI_Trigger/readme.md) page.
 - When working with **Kafka** and **RabbitMQ**:
