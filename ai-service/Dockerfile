@@ -1,6 +1,6 @@
 # QIP AI Service 2 — JVM (Quarkus fast-jar). Build artifacts first: mvn -DskipTests package
 # Port 8080 in container to align with nginx (ai-service alias) and other QIP services.
-FROM registry.access.redhat.com/ubi9/openjdk-21-runtime:1.24
+FROM registry.access.redhat.com/ubi9/openjdk-25-runtime:1.24
 
 ENV LANGUAGE='en_US:en'
 ENV QUARKUS_HTTP_PORT=8080

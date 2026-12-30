@@ -18,7 +18,7 @@ It creates if not exists index in OpenSearch and sets up index rotation policy v
 
 ## Installation
 
-Engine Service is a Quarkus application and requires Java 21 and Maven to build.
+Engine Service is a Quarkus application and requires Java 25 and Maven to build.
 [Dockerfile](Dockerfile) is provided to build a containerized application.
 It can be run locally using a [Docker compose configuration](../infrastructure).
 

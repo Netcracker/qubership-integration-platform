@@ -7,7 +7,7 @@ All operations on integration chains are being logged, and an API is provided to
 
 ## Installation
 
-Runtime Catalog Service is a Spring Boot Application and requires Java 21 and Maven to build.
+Runtime Catalog Service is a Spring Boot application and requires Java 25 and Maven to build.
 [Dockerfile](Dockerfile) is provided to build a containerized application.
 It can be run locally using a [Docker compose configuration](../infrastructure).
 

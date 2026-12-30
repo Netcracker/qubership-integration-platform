@@ -1,4 +1,4 @@
-FROM ghcr.io/netcracker/qubership-java-base:21-alpine-2.5.8
+FROM ghcr.io/netcracker/qubership-java-base:25-alpine-latest
 
 USER 10001
 VOLUME /tmp

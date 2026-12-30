@@ -89,7 +89,7 @@ jobs:
         id: java
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
-          java-version: "21"
+          java-version: "25"
           distribution: "temurin"
 
       # This job never saves the cache; the snapshot-flow cache from main covers runtime-catalog and micro-engine.

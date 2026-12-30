@@ -19,7 +19,7 @@
         <revision>1.6.2</revision>
         <changelist>-SNAPSHOT</changelist>
 
-        <maven.compiler.release>21</maven.compiler.release>
+        <maven.compiler.release>25</maven.compiler.release>
         <quarkus.platform.version>3.33.5</quarkus.platform.version>
         <jackson-2-bom.version>2.21.8</jackson-2-bom.version>
         <netty-bom.version>4.1.138.Final</netty-bom.version>
@@ -555,7 +555,7 @@
             <plugin>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!-- Attach Mockito as a Java agent so the inline mock maker works on Java 21
+                    <!-- Attach Mockito as a Java agent so the inline mock maker works on Java 25
                          without local -Dnet.bytebuddy.experimental / self-attach workarounds. -->
                     <excludedGroups>${qip.test.excluded-groups}</excludedGroups>
                     <groups>${qip.test.groups}</groups>

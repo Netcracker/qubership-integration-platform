@@ -28,7 +28,7 @@ mvn -pl sessions-management test -Dtest=TimeUtilsTest#testMethod
 mvn -pl sessions-management clean package spring-boot:repackage -DskipTests
 ```
 
-Java 21 is required. Checkstyle is enforced with zero violations allowed.
+Java 25 is required. Checkstyle is enforced with zero violations allowed.
 
 ### Architecture
 

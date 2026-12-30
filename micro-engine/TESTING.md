@@ -6,7 +6,7 @@ Run the catalog-to-micro-engine flow from the repository root:
 bash scripts/test-micro-engine-snapshots.sh
 ```
 
-Use Java 21, Docker, and Maven credentials for the private micro-engine dependencies.
+Use Java 25, Docker, and Maven credentials for the private micro-engine dependencies.
 The script builds the local integration-build-pipeline, generates a fresh bundle in
 `runtime-catalog/target/snapshotbundle`, and executes its scenarios in micro-engine.
 Set `SNAPSHOT_BUNDLE_DIRECTORY` to use another output directory outside
