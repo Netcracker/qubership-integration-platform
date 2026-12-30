@@ -101,24 +101,29 @@ When you open a chain, the header above its tabs shows:
 ### Chain Details Side Panel
 **`⛔ Not available via the VS Code extension`**
 
-More chain details are available in the **right side panel**. To open it, click anywhere in the chain row (except the chain name, which leads to the [graph](1__Graph/readme.md)). The following information about the chain is available (in read-only mode):
+The **Chain Details** side panel on the right shows more information about a chain in read-only mode. To open it, click anywhere in the chain row except the checkbox, the actions menu, and the chain name, which opens the [graph](1__Graph/readme.md).
 
-- **ID** - chain identifier.
-- **Name** - chain name (same as in the table).
-- **Description** - detailed description of the chain, if entered during creation.
-- **Labels** - list of chain labels (same as in the table).
-- **Overridden By** - clickable reference to the chain that overrides the current one.
-- **Overrides** - clickable reference to the chain that is overridden by the current one.
-- **Status** - same as in the table.
-- **Deployments** - embedded table with details about chain deployments (domains and active engines).
-- **Logging settings source** - shows the source of the logging settings: Default (Consul), Custom or Default (Fallback).
-- **Sessions logging level** - level of logs for chain sessions: Off, Error, Info or Debug.
-- **Log logging level** - shows current log level: Error, Warning or Info.
-- **Log payload** - shows if payload is being logged.
-- **DPT events enabled** - shows is DPT events are being sent.
-- **Masking enabled** - shows if masking of any field is enabled on chain.
-- **Created** - date, time and creator (username) of the chain.
-- **Modified** - date, time and user of the last chain modification.
+The panel groups the information as follows:
+
+- **General info**
+  - **ID** - chain identifier, with a copy button.
+  - **Name** - chain name (same as in the table).
+  - **Description** - detailed description of the chain, if entered during creation.
+  - **Labels** - list of chain labels (same as in the table).
+- **Status & deployment**
+  - **Status** - same as in the table.
+  - **Deployments** - the **Domain** and **Active Engines** of each chain deployment, or **Not deployed**.
+- **Logging settings** - the settings that apply to the chain, described in [Logging](5__Logging/readme.md).
+  - **Settings Source** - Default (Consul), Custom, or Default (Fallback).
+  - **Sessions Level** - level of logs for chain sessions: Off, Error, Info, or Debug.
+  - **Session Log Details** - session entries written to JSON service logs: Off, Senders, or Full.
+  - **Log Level** - application log level: Error, Warning, or Info.
+  - **Log Payload** - message parts included in application logs: Headers, Properties, and Body.
+  - **DPT Events** - whether the chain produces DPT events.
+  - **Masking** - whether logging masking is enabled for the chain.
+- **Audit**
+  - **Created** - date, time, and username of the chain creator.
+  - **Modified** - date, time, and username of the last chain modification.
 
 ### Create New Chain or Folder
 <ins>Web UI</ins>
