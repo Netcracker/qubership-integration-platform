@@ -54,7 +54,7 @@ public class CustomGooglePubSubConsumer extends DefaultConsumer {
     private final GooglePubsubEndpoint endpoint;
     private final Processor processor;
     private ExecutorService executor;
-    private volatile CountDownLatch stopSignal = new CountDownLatch(1);
+    private CountDownLatch stopSignal = new CountDownLatch(1);
     private final List<Subscriber> subscribers;
     private final Set<ApiFuture<PullResponse>> pendingSynchronousPullResponses;
 
