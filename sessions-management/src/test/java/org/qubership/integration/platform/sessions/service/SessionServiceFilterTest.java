@@ -5,7 +5,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.opensearch._types.ErrorResponse;
+import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch.core.SearchRequest;
 import org.qubership.integration.platform.sessions.dto.filter.FilterRequestAndSearchDTO;
@@ -66,6 +69,61 @@ class SessionServiceFilterTest {
                 opensearchClient,
                 mock(SessionElementMapper.class),
                 properties);
+    }
+
+    @Test
+    void listsNoSessionsBeforeTheFirstWrite() throws IOException {
+        when(client.search(any(SearchRequest.class), eq(SessionElementElastic.class)))
+                .thenThrow(missingIndex(INDEX));
+
+        var page = sessionService.getSessions(null, 0, 20, "sessionStarted", new FilterRequestAndSearchDTO());
+
+        assertThat(page.getOffset()).isZero();
+        assertThat(page.getSessions()).isEmpty();
+    }
+
+    @Test
+    void propagatesAMissingIndexOutsideTheSessionSearch() throws IOException {
+        assertPropagated(missingIndex("other"));
+    }
+
+    @Test
+    void propagatesAnUnavailableStore() throws IOException {
+        assertPropagated(new OpenSearchException(ErrorResponse.of(response -> response.status(503)
+                .error(error -> error.type("unavailable_shards_exception").reason("Unavailable shards")))));
+    }
+
+    @Test
+    void propagatesAMissingIndexWithoutItsName() throws IOException {
+        assertPropagated(new OpenSearchException(ErrorResponse.of(response -> response.status(404)
+                .error(error -> error.type("index_not_found_exception").reason("No such index")))));
+    }
+
+    @Test
+    void propagatesAnotherErrorForTheSessionIndex() throws IOException {
+        assertPropagated(new OpenSearchException(ErrorResponse.of(response -> response.status(404)
+                .error(error -> error.type("resource_not_found_exception").reason("Missing resource")
+                        .metadata("index", JsonData.of(INDEX))))));
+    }
+
+    @Test
+    void propagatesAMissingIndexWithAnUnexpectedStatus() throws IOException {
+        assertPropagated(new OpenSearchException(ErrorResponse.of(response -> response.status(503)
+                .error(error -> error.type("index_not_found_exception").reason("No such index")
+                        .metadata("index", JsonData.of(INDEX))))));
+    }
+
+    private void assertPropagated(OpenSearchException failure) throws IOException {
+        when(client.search(any(SearchRequest.class), eq(SessionElementElastic.class))).thenThrow(failure);
+
+        assertThatThrownBy(() -> sessionService.getSessions(null, 0, 20, "sessionStarted", new FilterRequestAndSearchDTO()))
+                .isSameAs(failure);
+    }
+
+    private static OpenSearchException missingIndex(String index) {
+        return new OpenSearchException(ErrorResponse.of(response -> response.status(404)
+                .error(error -> error.type("index_not_found_exception").reason("No such index")
+                        .metadata("index", JsonData.of(index)))));
     }
 
     @Test
