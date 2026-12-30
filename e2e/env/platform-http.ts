@@ -45,7 +45,7 @@ function matchService(url: URL, getBase: (role: ServiceRole) => string | undefin
 
 type HeadersFor = (url: URL) => Record<string, string> | Promise<Record<string, string>>;
 
-const headersFor: HeadersFor = (url) => {
+export const platformHeaders: HeadersFor = (url) => {
   const settings = externalSettings();
   if (settings) {
     if (!settings.auth) return {};
@@ -77,7 +77,7 @@ const headersFor: HeadersFor = (url) => {
 
 export const platformFetch: typeof globalThis.fetch = async (input, init) => {
   const url = URL.parse(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-  const additional = url ? await headersFor(url) : {};
+  const additional = url ? await platformHeaders(url) : {};
   if (Object.keys(additional).length === 0) {
     return globalThis.fetch(input, externalSettings() ? { ...init, redirect: "manual" } : init);
   }
@@ -105,7 +105,7 @@ export async function newPlatformRequest(request: APIRequest, role: ServiceRole,
 export function authenticatedRequest(
   api: APIRequestContext,
   baseURL?: string,
-  credentials: HeadersFor = headersFor,
+  credentials: HeadersFor = platformHeaders,
 ): APIRequestContext {
   return new Proxy(api, {
     get(target, key) {
