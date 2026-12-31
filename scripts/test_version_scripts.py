@@ -283,6 +283,7 @@ class SetPlatformVersionTest(RepositoryCopy):
                 "parents/quarkus/pom.xml",
                 "bom/pom.xml",
                 "checkstyle/pom.xml",
+                "openapi-spring-reader/pom.xml",
                 "schemas/pom.xml",
                 "integration-build-pipeline/pom.xml",
                 "integration-build-maven-plugin/pom.xml",

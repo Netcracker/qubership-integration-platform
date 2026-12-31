@@ -8,6 +8,7 @@ on:
       - '.github/workflows/_maven-module-build.yaml'
       - '.github/maven-settings.xml'
       - 'engine/**'
+      - 'openapi-spring-reader/**'
       - 'parents/**'
       - 'pom.xml'
 
@@ -23,5 +24,6 @@ jobs:
       module: engine
       sonar-project-key: ${{ vars.SONAR_ENGINE_PROJECT_KEY }}
       ensure-openapi-spec: true
+      compile-openapi-spec: true
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

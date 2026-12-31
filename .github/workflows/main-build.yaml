@@ -18,6 +18,7 @@ on:
       - '.github/workflows/_maven-module-build.yaml'
       - '.github/maven-settings.xml'
       - 'checkstyle/**'
+      - 'openapi-spring-reader/**'
       - 'engine/**'
       - 'micro-engine/**'
       # Built and tested by the runtime-catalog leg, which runs with -am.
@@ -50,6 +51,7 @@ jobs:
       matrix:
         module:
           - checkstyle
+          - openapi-spring-reader
           - engine
           - micro-engine
           - runtime-catalog
@@ -62,6 +64,7 @@ jobs:
     uses: ./.github/workflows/_maven-module-build.yaml
     with:
       module: ${{ matrix.module }}
+      compile-openapi-spec: ${{ contains(fromJSON('["engine", "micro-engine", "runtime-catalog", "sessions-management"]'), matrix.module) }}
 
   # Consolidated npm workspace build. Mirrors the three PR builds in one job:
   # the schemas -> ui -> vscode-extension chain is where cross-workspace
