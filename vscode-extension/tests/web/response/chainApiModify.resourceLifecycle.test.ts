@@ -21,6 +21,9 @@ jest.mock("vscode", () => {
   const disk =
     jest.requireActual<typeof import("node:fs/promises")>("node:fs/promises");
   const paths = jest.requireActual<typeof import("node:path")>("node:path");
+  const { FileSystemError } = jest.requireActual<
+    typeof import("../../fake-vscode/file-system")
+  >("../../fake-vscode/file-system");
   const uri = (filename: string): Uri =>
     ({
       path: filename,
@@ -37,10 +40,18 @@ jest.mock("vscode", () => {
         uri(paths.join(base.path, ...segments)),
     },
     FileType: { File: 1, Directory: 2 },
+    FileSystemError,
     workspace: {
       fs: {
         stat: async (file: Uri) => {
-          const info = await disk.stat(file.fsPath);
+          const info = await disk
+            .stat(file.fsPath)
+            .catch((error: NodeJS.ErrnoException) => {
+              if (error.code === "ENOENT") {
+                throw FileSystemError.FileNotFound(file);
+              }
+              throw error;
+            });
           return { type: info.isDirectory() ? 2 : 1 };
         },
         readFile: (file: Uri) => disk.readFile(file.fsPath),

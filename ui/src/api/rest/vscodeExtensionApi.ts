@@ -97,6 +97,13 @@ export const STARTUP_EVENT = "startup";
 export const COMPARED_DOCUMENTS_REQUEST_EVENT = "comparedDocumentsRequest";
 export const isVsCode = isVsCodeWebview();
 
+export class ResourceRecoveryCancelledError extends RestApiError {
+  constructor(error: Error) {
+    super(error.message, 0, undefined, error);
+    this.name = error.name;
+  }
+}
+
 export class VSCodeExtensionApi implements Api {
   vscode: VSCodeApi<never>;
   responseResolvers: Record<string, MessageResolver> = {};
@@ -113,16 +120,17 @@ export class VSCodeExtensionApi implements Api {
 
         if (requestId && this.responseResolvers[requestId]) {
           if (error) {
-            this.responseResolvers[requestId].reject(
-              new RestApiError(
-                error.message
-                  ? error.message
-                  : "Unknown error happened on VSCode Extension side",
-                0,
-                undefined,
-                error,
-              ),
-            );
+            const requestError =
+              error.name === "ResourceRecoveryCancelledError"
+                ? new ResourceRecoveryCancelledError(error)
+                : new RestApiError(
+                    error.message ||
+                      "Unknown error happened on VSCode Extension side",
+                    0,
+                    undefined,
+                    error,
+                  );
+            this.responseResolvers[requestId].reject(requestError);
           } else {
             this.responseResolvers[requestId].resolve(message);
           }

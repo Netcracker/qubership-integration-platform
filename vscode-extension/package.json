@@ -22,6 +22,7 @@
     "Other"
   ],
   "activationEvents": [
+    "workspaceContains:**/*.chain.cip.yaml",
     "cip.open",
     "cip.createChain",
     "cip.createChainParent",

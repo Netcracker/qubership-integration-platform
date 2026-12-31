@@ -24,7 +24,10 @@ import {
 } from "react";
 import { Chain } from "../api/apiTypes.ts";
 import { BreadcrumbProps } from "antd/es/breadcrumb/Breadcrumb";
-import { isVsCode } from "../api/rest/vscodeExtensionApi.ts";
+import {
+  isVsCode,
+  ResourceRecoveryCancelledError,
+} from "../api/rest/vscodeExtensionApi.ts";
 import { OverridableIcon } from "../icons/IconProvider.tsx";
 import { useChainFullscreenContext } from "./ChainFullscreenContext.tsx";
 import { useNotificationService } from "../hooks/useNotificationService.tsx";
@@ -216,6 +219,21 @@ const ChainPage = () => {
           </Col>
         </Row>
       </Flex>
+    );
+  }
+
+  if (error instanceof ResourceRecoveryCancelledError) {
+    return (
+      <Result
+        status="error"
+        title="Failed to open chain"
+        subTitle={error.message}
+        extra={
+          <Button type="primary" onClick={() => void getChain()}>
+            Try again
+          </Button>
+        }
+      />
     );
   }
 

@@ -42,6 +42,7 @@ export function createVscodeMock(overrides: Record<string, any> = {}) {
         dispose: jest.fn(),
       })),
       onDidChangeConfiguration: jest.fn(() => ({ dispose: jest.fn() })),
+      onDidRenameFiles: jest.fn(() => ({ dispose: jest.fn() })),
       fs: {
         stat: jest.fn(),
         readDirectory: jest.fn().mockResolvedValue([]),

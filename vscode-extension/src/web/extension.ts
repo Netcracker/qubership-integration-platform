@@ -37,6 +37,11 @@ import {
 } from "./exportImagesHandler";
 import {registerChainDiffMessageHandlers} from "./chainDiffEditor";
 import {openDocumentInEditor} from "./editorViewTypes";
+import {
+  loadChainWithResourceRecovery,
+  ResourceRecoveryCancelledError,
+} from "./response/resourceFileRecovery";
+import { updateRenamedResourceReferences } from "./response/resourceFileRename";
 
 type VSCodeMessageWrapper = {
   command: string;
@@ -46,6 +51,7 @@ type VSCodeMessageWrapper = {
 let globalCipProvider: CipExplorerProvider | null = null;
 const activeWebviewPanels = new Map<string, WebviewPanel>();
 let currentExtensionVersion = "unknown";
+let pendingResourceRenames = Promise.resolve();
 
 interface ThemePayload {
   kind: vscode.ColorThemeKind;
@@ -463,12 +469,12 @@ async function enrichWebview(
     };
 
     try {
-      response.payload = await getApiResponse(
-        message.data,
-        fileUri,
-        context,
-        panel,
-      );
+      await pendingResourceRenames;
+      const load = () => getApiResponse(message.data, fileUri, context, panel);
+      response.payload =
+        fileUri && message.data.type === "getChain"
+          ? await loadChainWithResourceRecovery(fileUri, load)
+          : await load();
 
       if (message.data.type === "openChainInNewTab") {
         vscode.commands.executeCommand(
@@ -488,7 +494,9 @@ async function enrichWebview(
         return;
       }
     } catch (e) {
-      console.error("Failed to fetch data for CIP Extension API", e);
+      if (!(e instanceof ResourceRecoveryCancelledError)) {
+        console.error("Failed to fetch data for CIP Extension API", e);
+      }
       if (e instanceof Error) {
         response.error = { message: e.message, name: e.name };
       }
@@ -517,6 +525,18 @@ export function activate(context: ExtensionContext): void {
   currentExtensionVersion = context.extension.packageJSON.version ?? "unknown";
 
   setupFileWatchers(context);
+  context.subscriptions.push(
+    vscode.workspace.onDidRenameFiles(({ files }) => {
+      pendingResourceRenames = pendingResourceRenames
+        .then(() => updateRenamedResourceReferences(files))
+        .catch((error: unknown) => {
+          console.error("Could not update chain resource references.", error);
+          void vscode.window.showErrorMessage(
+            "Could not update chain resource references after renaming.",
+          );
+        });
+    }),
+  );
 
   // Register CIP Explorer provider
   const cipProvider = new CipExplorerProvider();

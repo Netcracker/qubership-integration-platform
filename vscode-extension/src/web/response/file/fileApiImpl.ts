@@ -6,7 +6,11 @@ import * as path from "path";
 import { LibraryData } from "@netcracker/qip-ui";
 import { CipFileType } from "../serviceApiUtils";
 import { FileFilter } from "../fileFilteringUtils";
-import { FILE_EXTENSIONS, extractFilename } from "./fileExtensions";
+import {
+  FILE_EXTENSIONS,
+  RESOURCES_FOLDER,
+  extractFilename,
+} from "./fileExtensions";
 import {
   CONF_MODEL_BASE_URL,
   CIP_SCHEMA_URLS,
@@ -22,7 +26,11 @@ import {
   SERVICE_ROUTES,
 } from "../apiRouter";
 import { extractEntityId } from "../navigationUtils";
-const RESOURCES_FOLDER = "resources";
+import { MissingChainResourceError } from "../missingChainResourceError";
+
+function isFileNotFound(error: unknown): boolean {
+  return error instanceof vscode.FileSystemError && error.code === "FileNotFound";
+}
 
 // `FileStat.type` is a bitmask, so a link to a file stats as `File | SymbolicLink`. The
 // `FileType.File` comparisons below mask that off; the `FileType.Directory` ones compare strictly
@@ -356,29 +364,50 @@ export class VSCodeFileApi implements FileApi {
   private async getFileUri(
     baseUri: Uri,
     propertiesFilename: string,
+    allowMissing = false,
   ): Promise<Uri> {
     const baseFolder = await this.getParentDirectoryUri(baseUri);
+    const prefix = RESOURCES_FOLDER + "/";
     const fileUri = this.addToPath(baseFolder, propertiesFilename);
-
-    try {
-      await vscode.workspace.fs.stat(fileUri);
-      return fileUri;
-    } catch (error) {
-      if (!propertiesFilename.includes(RESOURCES_FOLDER)) {
-        return await this.getFileUri(
-          baseUri,
-          RESOURCES_FOLDER + "/" + propertiesFilename,
-        );
+    const inResources = propertiesFilename.startsWith(prefix);
+    if (!inResources) {
+      try {
+        await vscode.workspace.fs.stat(fileUri);
+        return fileUri;
+      } catch (error) {
+        if (allowMissing && !isFileNotFound(error)) {
+          throw error;
+        }
       }
-      throw error;
     }
+
+    const resourceUri = inResources
+      ? fileUri
+      : this.addToPath(baseFolder, prefix + propertiesFilename);
+    if (!allowMissing) {
+      await vscode.workspace.fs.stat(resourceUri);
+    }
+    return resourceUri;
   }
 
   async readFile(parameters: any, propertiesFilename: string): Promise<string> {
     const baseUri = parameters as Uri;
-    const fileUri = await this.getFileUri(baseUri, propertiesFilename);
-
-    return await this.readFileContent(fileUri);
+    let fileUri: Uri | undefined;
+    try {
+      fileUri = await this.getFileUri(baseUri, propertiesFilename);
+      return await this.readFileContent(fileUri);
+    } catch (error) {
+      if (isFileNotFound(error)) {
+        const resourceUri =
+          fileUri ?? (await this.getFileUri(baseUri, propertiesFilename, true));
+        throw new MissingChainResourceError(
+          baseUri,
+          propertiesFilename,
+          resourceUri,
+        );
+      }
+      throw error;
+    }
   }
 
   async parseFile(fileUri: Uri): Promise<any> {
@@ -406,13 +435,14 @@ export class VSCodeFileApi implements FileApi {
     propertyData: string,
   ): Promise<void> {
     const baseUri = parameters as Uri;
-    const baseFolder = await this.getParentDirectoryUri(baseUri);
     const bytes = new TextEncoder().encode(propertyData);
     try {
-      await this.writeFile(
-        vscode.Uri.joinPath(baseFolder, RESOURCES_FOLDER, propertyFilename),
-        bytes,
+      const resourceUri = await this.getFileUri(
+        baseUri,
+        propertyFilename,
+        true,
       );
+      await this.writeFile(resourceUri, bytes);
       vscode.window.showInformationMessage("Property file has been updated!");
     } catch (err) {
       vscode.window.showErrorMessage("Failed to write file: " + err);
@@ -438,14 +468,23 @@ export class VSCodeFileApi implements FileApi {
     mainFolderUri: Uri,
     propertyFilename: string,
   ): Promise<void> {
-    const fileUri = await this.getFileUri(mainFolderUri, propertyFilename);
+    let fileUri: Uri;
+    try {
+      fileUri = await this.getFileUri(mainFolderUri, propertyFilename);
+    } catch (error) {
+      if (isFileNotFound(error)) {
+        return;
+      }
+      throw error;
+    }
+
     try {
       await this.deleteFile(fileUri);
     } catch (error) {
-      console.error("Error deleting property file", fileUri);
+      if (!isFileNotFound(error)) {
+        console.error("Error deleting property file", fileUri);
+      }
     }
-
-    return;
   }
 
   // Service-related methods

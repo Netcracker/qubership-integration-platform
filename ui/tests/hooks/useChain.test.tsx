@@ -2,6 +2,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useChain } from "../../src/hooks/useChain.tsx";
 import { RestApiError, type Chain } from "../../src/api/apiTypes.ts";
+import { ResourceRecoveryCancelledError } from "../../src/api/rest/vscodeExtensionApi.ts";
 const mockGet = jest.fn();
 const mockNotifications = { requestFailed: jest.fn() };
 jest.mock("../../src/api/api.ts", () => ({
@@ -74,4 +75,16 @@ it("clears an initial missing-chain error after a successful background retry", 
   });
   expect(view.result.current.chain?.name).toBe("Recovered");
   expect(view.result.current.error).toBeNull();
+});
+it("exposes the missing resource after dismissing recovery", async () => {
+  const error = new ResourceRecoveryCancelledError({
+    name: "ResourceRecoveryCancelledError",
+    message: 'Resource "script.groovy" is missing.',
+  });
+  mockGet.mockRejectedValueOnce(error);
+  const view = renderHook(() => useChain("a"));
+
+  await waitFor(() => expect(view.result.current.isLoading).toBe(false));
+  expect(view.result.current.error).toBe(error);
+  expect(mockNotifications.requestFailed).not.toHaveBeenCalled();
 });

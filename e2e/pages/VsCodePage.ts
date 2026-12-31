@@ -54,6 +54,21 @@ export class VsCodePage {
     await this.pick("Control+P", relativePath, fileOption(relativePath));
   }
 
+  async renameResourceInExplorer(name: string, newName: string): Promise<void> {
+    await this.activeTab.dblclick();
+    await this.runCommand("File: Reveal Active File in Explorer View");
+    const resources = this.page.getByRole("treeitem", { name: "resources", exact: true });
+    await resources.click();
+    await resources.press("ArrowRight");
+    const resource = this.page.getByRole("treeitem", { name, exact: true });
+    await resource.dblclick();
+    await this.runCommand("File: Reveal Active File in Explorer View");
+    await resource.press("F2");
+    const input = this.page.getByRole("textbox", { name: "Type file name. Press Enter to confirm or Escape to cancel." });
+    await input.fill(newName);
+    await input.press("Enter");
+  }
+
   /** Whether Quick Open lists `relativePath`; a file that is gone leaves it on `No matching results`. */
   async listsFile(relativePath: string): Promise<boolean> {
     await this.openQuickInput("Control+P");

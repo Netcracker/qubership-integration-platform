@@ -22,6 +22,10 @@ import {
 import { fileApi } from "./file";
 import { FILE_EXTENSIONS } from "./file/fileExtensions";
 import { sanitizeExportOutputName } from "../exportImageUtils";
+import {
+  MissingChainResourceError,
+  MissingElementResourceError,
+} from "./missingChainResourceError";
 
 export async function listChainExportTargets(): Promise<ExportImagesTarget[]> {
   const extensions = FILE_EXTENSIONS;
@@ -279,16 +283,20 @@ function parseDependencies(dependencies: any[]): Dependency[] {
   return result;
 }
 
+type ReadResource = (
+  filename: string,
+  initialContent: string,
+) => Promise<string>;
+
 // Inline a service-call before/after block's properties from its sidecar file.
 async function applyServiceCallBlockProperties(
-  fileUri: Uri,
+  readResource: ReadResource,
   beforeAfterBlock: any,
 ): Promise<void> {
   if (beforeAfterBlock.type === "script") {
-    // Empty script content is exported without a file; treat a missing file as
-    // empty rather than leaving the script property undefined.
+    // Exports omit the resource filename for empty scripts.
     beforeAfterBlock["script"] = beforeAfterBlock.propertiesFilename
-      ? await fileApi.readFile(fileUri, beforeAfterBlock.propertiesFilename)
+      ? await readResource(beforeAfterBlock.propertiesFilename, "")
       : "";
     return;
   }
@@ -298,9 +306,9 @@ async function applyServiceCallBlockProperties(
   if (!beforeAfterBlock.propertiesFilename) {
     return;
   }
-  const fileContent = await fileApi.readFile(
-    fileUri,
+  const fileContent = await readResource(
     beforeAfterBlock.propertiesFilename,
+    "{}",
   );
   const properties: any = fileContent?.trim() ? JSON.parse(fileContent) : {};
   for (const key in properties) {
@@ -310,7 +318,7 @@ async function applyServiceCallBlockProperties(
 
 // Inline the properties an element exported to a separate sidecar file.
 async function loadSeparateFileProperties(
-  fileUri: Uri,
+  readResource: ReadResource,
   element: ElementSchema,
 ): Promise<void> {
   const elementProperties = element.properties as any;
@@ -325,17 +333,21 @@ async function loadSeparateFileProperties(
   if (!propertiesFilename) {
     return;
   }
-  if (elementProperties.exportFileExtension !== "json") {
+  const isJson = elementProperties.exportFileExtension === "json";
+  const fileContent = await readResource(
+    propertiesFilename,
+    isJson ? "{}" : "",
+  );
+  if (!isJson) {
     elementProperties[
       elementProperties.propertiesToExportInSeparateFile as string
-    ] = await fileApi.readFile(fileUri, propertiesFilename);
+    ] = fileContent;
     return;
   }
   const propertyNames: string[] | undefined =
     elementProperties.propertiesToExportInSeparateFile
       ?.split(",")
       .map((item: string) => item.trim());
-  const fileContent = await fileApi.readFile(fileUri, propertiesFilename);
   const properties: any = fileContent?.trim() ? JSON.parse(fileContent) : {};
   if (propertyNames) {
     for (const propertyName of propertyNames) {
@@ -346,17 +358,20 @@ async function loadSeparateFileProperties(
 
 // Inline service-call before/after block properties from their sidecar files.
 async function loadServiceCallProperties(
-  fileUri: Uri,
+  readResource: ReadResource,
   element: ElementSchema,
 ): Promise<void> {
   const elementProperties = element.properties as any; // WA before fix of schemas compilation missing service call properties
   if (Array.isArray(elementProperties.after)) {
     for (const afterBlock of elementProperties.after) {
-      await applyServiceCallBlockProperties(fileUri, afterBlock);
+      await applyServiceCallBlockProperties(readResource, afterBlock);
     }
   }
   if (elementProperties.before) {
-    await applyServiceCallBlockProperties(fileUri, elementProperties.before);
+    await applyServiceCallBlockProperties(
+      readResource,
+      elementProperties.before,
+    );
   }
 }
 
@@ -382,10 +397,21 @@ export async function loadElementProperties(
   fileUri: Uri,
   element: ElementSchema,
 ): Promise<void> {
-  await loadSeparateFileProperties(fileUri, element);
+  const readResource: ReadResource = async (filename, initialContent) => {
+    try {
+      return await fileApi.readFile(fileUri, filename);
+    } catch (error) {
+      if (error instanceof MissingChainResourceError) {
+        throw new MissingElementResourceError(error, element, initialContent);
+      }
+      throw error;
+    }
+  };
+
+  await loadSeparateFileProperties(readResource, element);
 
   if ((element.type as unknown as string) === "service-call") {
-    await loadServiceCallProperties(fileUri, element);
+    await loadServiceCallProperties(readResource, element);
   }
 }
 
