@@ -249,7 +249,7 @@ const config = await createExternalSuiteConfig({
   suites: process.env.PAIR ? ["runtime", "brokers"] : ["runtime-micro"],
   brokers: process.env.PAIR ? { kafka: { host: "runner:9092", engine: "engine:9092" } } : undefined,
   dedicatedStand: process.env.SHARED ? undefined : true,
-  services: { "runtime-catalog": process.env.OFFLINE ? "http://127.0.0.1:0" : root + "/catalog", "sessions-management": root + "/sessions",
+  services: { "runtime-catalog": process.env.OFFLINE ? root + "/catalog/offline" : root + "/catalog", "sessions-management": root + "/sessions",
     "testing-service": root + "/testing", engine: root + "/micro" },
   deployment: { domain: process.env.MISSING_DOMAIN ? process.env.UNSET_TEST_DOMAIN! : process.env.OCCUPIED ? "borrowed" : process.env.MICRO_NAME ?? "test-micro",
     domainType: "MICRO", temporary: !process.env.BORROWED },

@@ -77,6 +77,10 @@ export async function packageServer() {
       response.end(`<html><body><main>${contents}</main></body></html>`);
       return;
     }
+    if (url.pathname === "/catalog/offline/actuator/health") {
+      request.socket.destroy();
+      return;
+    }
     if (path === "/actuator/health" && ["catalog", "engine", "sessions"].includes(role)) {
       healthLog.push(`${method} ${url.pathname}`);
       const auth = request.headers.authorization;
