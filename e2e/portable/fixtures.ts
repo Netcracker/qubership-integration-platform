@@ -23,8 +23,12 @@ export interface QipWorkerFixtures extends CatalogSuiteFixtures {
 export const test = base.extend<QipTestFixtures, QipOptions & QipWorkerFixtures>({
   qip: [undefined, { option: true, scope: "worker" }],
 
-  _catalogRequest: [async ({ playwright, qip }, use) => {
-    const api = await endpointRequest(playwright.request, connection(qip).catalog);
+  _catalogRequest: [async ({ playwright, qip }, use, workerInfo) => {
+    const settings = connection(qip);
+    if (settings.deployment.temporary && workerInfo.config.workers > 1) {
+      throw new Error("Parallel echo workers share a temporary micro domain. Run this configuration with --workers=1.");
+    }
+    const api = await endpointRequest(playwright.request, settings.catalog);
     try { await use(api); } finally { await api.dispose(); }
   }, { scope: "worker" }],
 
@@ -63,6 +67,7 @@ export const test = base.extend<QipTestFixtures, QipOptions & QipWorkerFixtures>
     try { await use(folder); } finally { await catalog.deleteFolder(folder.id); }
   }, { scope: "worker" }],
 
+  // A fixed timeout would cap the caller's deploymentTimeout across setup and teardown combined.
   _echo: [async ({ catalog, folder, run, qip, _engineRequest, _sessionsRequest }, use) => {
     const settings = connection(qip);
     const name = tokenized(run, "portable-echo");
@@ -72,7 +77,7 @@ export const test = base.extend<QipTestFixtures, QipOptions & QipWorkerFixtures>
       name, parentId: folder.id, marker: run, url, deployment: settings.deployment,
       timeout: settings.deploymentTimeout ?? 120_000, legacyRouteProbe: true, sessionsBase: baseUrl(settings.sessions),
     }, use);
-  }, { scope: "worker", timeout: 180_000 }],
+  }, { scope: "worker", timeout: 0 }],
 
   echo: async ({ _echo }, use) => { await use(_echo); },
 });

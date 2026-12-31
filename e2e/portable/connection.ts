@@ -1,5 +1,5 @@
 import type { APIRequest } from "@playwright/test";
-import type { DomainType } from "../support/catalog.js";
+import { validateTemporary, type TestDeployment } from "../support/test-deployment.js";
 import { authenticatedRequest, pathWithin } from "../env/platform-http.js";
 
 export type Endpoint = Omit<NonNullable<Parameters<APIRequest["newContext"]>[0]>, "baseURL"> & {
@@ -10,7 +10,7 @@ export interface QipConnection {
   catalog: Endpoint;
   engine: Endpoint;
   sessions: Endpoint;
-  deployment: { domain: string; domainType?: DomainType };
+  deployment: TestDeployment;
   routePrefix?: string;
   deploymentTimeout?: number;
 }
@@ -36,6 +36,7 @@ export function connection(value: QipConnection | undefined): QipConnection {
     }
   }
   if (!value.deployment.domain) throw new Error("Set qip.deployment.domain to the target engine domain.");
+  validateTemporary(value.deployment);
   return value;
 }
 

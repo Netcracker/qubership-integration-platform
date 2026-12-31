@@ -562,15 +562,12 @@ export const MICRO_GROUP_LEAVE_TIMEOUT = 120_000;
  * `suite-teardown` removes the classic and the micro copy side by side, so each removes only the
  * groups of its own copy (`micro`), and a group the other copy still consumes in is left to it.
  */
-async function deleteKafkaConsumerGroups(
-  run: string,
-  micro: boolean,
-  timeoutMs = micro ? MICRO_GROUP_LEAVE_TIMEOUT : 15_000,
-): Promise<void> {
-  await deleteKafkaGroups((id) => id.includes(run) && isMicroAddress(id) === micro, timeoutMs);
+async function deleteKafkaConsumerGroups(run: string, micro: boolean): Promise<void> {
+  await deleteKafkaGroups((id) => id.includes(run) && isMicroAddress(id) === micro, micro);
 }
 
-export async function deleteKafkaGroups(owned: (id: string) => boolean, timeoutMs = 15_000): Promise<void> {
+export async function deleteKafkaGroups(owned: (id: string) => boolean, micro: boolean): Promise<void> {
+  const timeoutMs = micro ? MICRO_GROUP_LEAVE_TIMEOUT : 15_000;
   await withKafkaAdmin(async (admin) => {
     const deadline = Date.now() + timeoutMs;
     let lastFailure = "no attempt";

@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { SASLOptions } from "kafkajs";
+import type { TestDeployment } from "../support/test-deployment.js";
 import type { ServiceRole } from "./index.ts";
 
 export interface ExternalBrokers {
@@ -15,14 +16,21 @@ export interface ExternalBrokers {
   sftp?: { host: { host: string; port: number }; engine: string; username: string; password: string };
 }
 
+export interface ExternalMicro {
+  engineLogs: string;
+  catalogUrl?: string;
+  generatedRequestId?: "uuid" | "absent";
+}
+
 export interface ExternalSettings {
   services: Partial<Record<ServiceRole, string>>;
   ui?: string;
   proxy?: string;
   auth?: string;
   infrastructure?: string;
+  micro?: ExternalMicro & { domain: string; runToken: string; catalogUrl: string };
   brokers?: ExternalBrokers;
-  deployment?: { domain: string; domainType?: "CLASSIC" | "MICRO" };
+  deployment?: TestDeployment;
   routePrefix: string;
   run: string;
   stateDir: string;
@@ -53,5 +61,5 @@ export function externalRunStateDir(standDir: string, token: string): string {
 
 export function runStateFile(reference: string): string {
   const settings = externalSettings();
-  return settings?.full ? path.join(settings.stateDir, path.basename(reference)) : reference;
+  return settings ? path.join(settings.stateDir, path.basename(reference)) : reference;
 }

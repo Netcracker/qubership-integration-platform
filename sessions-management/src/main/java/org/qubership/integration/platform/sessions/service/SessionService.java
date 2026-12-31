@@ -23,6 +23,7 @@ import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch._types.Conflicts;
 import org.opensearch.client.opensearch._types.FieldSort;
 import org.opensearch.client.opensearch._types.FieldValue;
+import org.opensearch.client.opensearch._types.OpenSearchException;
 import org.opensearch.client.opensearch._types.SortOptions;
 import org.opensearch.client.opensearch._types.SortOrder;
 import org.opensearch.client.opensearch._types.query_dsl.*;
@@ -309,7 +310,18 @@ public class SessionService {
                 .source(builder -> builder.filter(builder1 -> builder1.excludes(Arrays.asList(EXCLUDE_FIELD_IN_SESSIONS))));
         configureSessionElementsCollapseBy(requestBuilder, SESSION_ID_KEY, true);
 
-        return getSearchResponse(requestBuilder.build());
+        SearchRequest request = requestBuilder.build();
+        try {
+            return getSearchResponse(request);
+        } catch (OpenSearchException e) {
+            // A new store can receive a search before the engine creates the session index.
+            JsonData index = e.error().metadata().get("index");
+            if (e.status() == 404 && "index_not_found_exception".equals(e.error().type())
+                    && index != null && request.index().contains(index.to(String.class))) {
+                return List.of();
+            }
+            throw e;
+        }
     }
 
     private void getPredicate(FilterCondition condition, BoolQuery.Builder queryBuilder, String fieldName, String value) {

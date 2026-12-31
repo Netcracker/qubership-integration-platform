@@ -1,5 +1,7 @@
 import http, { type IncomingHttpHeaders } from "node:http";
+import https from "node:https";
 import { gunzipSync } from "node:zlib";
+import { platformHeaders } from "../../env/platform-http.js";
 import { expect, test } from "../../support/fixtures.js";
 import { readCorpusState, seedChain } from "../../support/corpus.js";
 import { coversBehavior } from "../../registry/covers.js";
@@ -10,13 +12,16 @@ interface RawResponse {
   body: Buffer;
 }
 
-function postRaw(url: string, mode: string): Promise<RawResponse> {
+async function postRaw(url: string, mode: string): Promise<RawResponse> {
   const target = new URL(url);
+  const transport = target.protocol === "https:" ? https : http;
+  const headers = await platformHeaders(target);
   const body = Buffer.from("request café", "latin1");
   return new Promise((resolve, reject) => {
-    const request = http.request(target, {
+    const request = transport.request(target, {
       method: "POST",
       headers: {
+        ...headers,
         "Content-Type": "text/plain; charset=ISO-8859-1",
         "Content-Length": body.length,
         "e2e-response-mode": mode,

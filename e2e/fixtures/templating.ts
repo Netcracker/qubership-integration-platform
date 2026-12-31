@@ -310,7 +310,7 @@ function microAddress(property: string, value: string): string {
  * exchange of an asynchronous operation; the operation in the service copy keeps its path, because
  * the deploy reads the element's.
  */
-export function microCopy(name: string, tree: RenderedTree): RenderedTree {
+export function microCopy(name: string, tree: RenderedTree, catalogUrl?: string): RenderedTree {
   const copy: RenderedTree = new Map();
   for (const [rel, content] of tree) {
     // A path carries ids too: a specification names its source file by the specification's id.
@@ -325,6 +325,9 @@ export function microCopy(name: string, tree: RenderedTree): RenderedTree {
   const { kind, document } = readFixtureDocument(name, copy);
   const file = [...copy.keys()].find((rel) => !rel.includes("/") && rel.endsWith(".yaml"))!;
   let source = copy.get(file)!;
+  if (name === "http-out" && catalogUrl) {
+    source = source.replace("http://qip-runtime-catalog:8080/actuator/health", () => `${catalogUrl}/actuator/health`);
+  }
   // The catalog keeps an MCP service identifier unique, and the classic copy holds this one.
   if (kind === "mcp-service") source = source.replace(/^( {2}identifier: ")/m, "$1micro-");
   for (const contextPath of httpTriggerPaths(document)) {

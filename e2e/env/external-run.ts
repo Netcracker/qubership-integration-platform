@@ -1,6 +1,6 @@
 import { request, type FullProject } from "@playwright/test";
 import { ROLES } from "./containers.js";
-import { assertExternalAuthorized } from "./external-auth.js";
+import { ApiAuthorizationError, assertExternalAuthorized } from "./external-auth.js";
 import type { ExternalSettings } from "./external-settings.js";
 import { newPlatformRequest } from "./platform-http.js";
 import { emptyProvisionReport } from "./provision/common.js";
@@ -34,11 +34,26 @@ export async function checkExternalRun(projects: FullProject[], settings: Extern
 
   const report = emptyProvisionReport("never");
   const started = Date.now();
-  for (const role of ROLES) {
+  await checkServiceHealth(project, settings, ROLES);
+  report.untouched = [...ROLES];
+  report.durationMs = Date.now() - started;
+  return report;
+}
+
+export async function checkServiceHealth(
+  project: FullProject,
+  settings: ExternalSettings,
+  roles: readonly (typeof ROLES)[number][],
+) {
+  for (const role of roles) {
     const base = settings.services[role]!;
     const api = await newPlatformRequest(request, role, base);
     try {
-      const response = await api.get(`${base}${role === "testing-service" ? "/health" : "/actuator/health"}`);
+      const response = await api.get(`${base}${role === "testing-service" ? "/health" : "/actuator/health"}`)
+        .catch((cause: unknown) => {
+          if (cause instanceof ApiAuthorizationError) throw cause;
+          throw new Error(`Could not reach ${role} for its health check. Check the service URL and network access.`, { cause });
+        });
       const status = response.status();
       assertExternalAuthorized(status, role);
       if (status !== 200) requirement(project, `a healthy ${role} service (HTTP ${status})`);
@@ -48,7 +63,4 @@ export async function checkExternalRun(projects: FullProject[], settings: Extern
       await api.dispose();
     }
   }
-  report.untouched = [...ROLES];
-  report.durationMs = Date.now() - started;
-  return report;
 }

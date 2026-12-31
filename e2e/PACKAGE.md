@@ -51,6 +51,7 @@ Set `suites` to select from these standalone groups.
 | `health` | At least one entry in `services` | Spring Boot actuator health or `/health` on Testing Service |
 | `catalog` | `services["runtime-catalog"]` | Folder and chain checks |
 | `runtime` | Catalog, Engine, Sessions Management, and `deployment.domain` | Deploy an HTTP echo chain, call it, and verify its sessions |
+| `runtime-micro` | Dedicated Kubernetes stand, four service URLs, a temporary micro domain and `micro.engineLogs` | Run the complete micro runtime project, including metrics, MCP, mocks and log checks |
 | `ui` | Catalog URL, `ui` origin, and Chromium | Find an API-created chain and edit its properties in the running application |
 | `testing-service` | Testing Service URL, optional `proxy` | CRUD and matchers for endpoint mocks. Set `proxy` to the QIP nginx proxy to include its mock-path denial check |
 | `brokers` | Catalog, Engine, Sessions Management, `deployment.domain`, and `brokers.kafka` or `brokers.rabbitmq` | Deploy a trigger, send a message through the selected broker, and verify its session |
@@ -80,6 +81,121 @@ For mutable projects, use a test deployment and credentials with permission to c
 test data. The suite creates its own folders, chains, mocks, sessions, and broker topology as
 needed. Each run writes artifacts to `.qip-e2e/runs/<run-id>/`. If a run is interrupted or cleanup
 fails, the `owned/` records name resources to inspect and remove. Add `.qip-e2e/` to your ignore file.
+
+### Run the HTTP echo checks on a micro domain
+
+Check that Runtime Catalog removes stale runtime entries when the last engine leaves.
+After you remove the last domain on a test installation, `GET /v1/catalog/runtime-deployments`
+must stop listing its chains. Both temporary domain examples rely on this behavior.
+
+Select `suites: ["runtime"]` and set `deployment.domainType` to `"MICRO"`. Set `services.engine`
+to the URL the runner can reach for that domain. For example, a runner in another namespace
+can use the following configuration if the cluster permits direct access to the engine.
+
+```ts
+import { randomUUID } from "node:crypto";
+import { createExternalSuiteConfig } from "@netcracker/qip-e2e/external";
+
+const domain = process.env.QIP_TEST_DOMAIN ??= `e2e-${randomUUID().slice(0, 12)}`;
+export default await createExternalSuiteConfig({
+  suites: ["runtime"],
+  services: {
+    "runtime-catalog": process.env.CATALOG_URL,
+    "sessions-management": process.env.SESSIONS_URL,
+    engine: `http://cip-engine-${domain}-v1.integration.svc.cluster.local:8080`,
+  },
+  deployment: { domain, domainType: "MICRO", temporary: true },
+});
+```
+
+Replace `integration` and the Service naming pattern with those of your deployment.
+Reserve a unique domain name for each run. Use at most 63 characters, start with a lowercase
+letter and use only lowercase letters, digits and internal hyphens. The catalog must preserve
+the name in its Kubernetes labels. With `temporary: true`, the suite rejects an existing
+domain before deployment and deletes the entire domain during cleanup. Never share that name
+with another run. Run `runtime` and `brokers` separately with distinct temporary domains.
+The package rejects a configuration that assigns both suites the same temporary domain.
+
+For an existing micro domain, omit `temporary` or set it to `false`. The suite checks that the
+domain exists before deployment. Cleanup removes the test deployment by ID and keeps the domain.
+Deploying or removing a chain can restart its pod. Use a boolean for `temporary`. Convert CI
+environment values to booleans before passing them to the suite.
+
+If the catalog loses the deployment reply, the runner looks up the snapshot in the target
+domain. After a lost connection or a gateway error, it waits for the deployment to appear
+in the runtime view. It never repeats the POST. If it cannot confirm the deployment or its removal, inspect
+the chain ID, snapshot ID, domain and ownership mode in the run's `owned/deployment-*.json`
+before removing any resources.
+
+### Run the complete micro runtime project
+
+Use a dedicated installation and run only one copy against its catalog at a time.
+On an empty store, check that Sessions Management returns HTTP 200 and an empty sessions
+list for `POST /v1/sessions` with `{"filterRequestList":[]}` even before the index exists.
+Cleanup can reach this endpoint before the engine records a session.
+The seed deletes and imports chains and services with fixed IDs. Cleanup deletes sessions
+by chain ID. Separate domain names or runner namespaces do not isolate these records.
+`dedicatedStand: true` confirms that you have isolated the stand. It does not provision it.
+
+```ts
+import { createExternalSuiteConfig } from "@netcracker/qip-e2e/external";
+
+const domain = process.env.QIP_TEST_DOMAIN!;
+export default await createExternalSuiteConfig({
+  suites: ["runtime-micro"],
+  dedicatedStand: true,
+  services: {
+    "runtime-catalog": process.env.CATALOG_URL,
+    "sessions-management": process.env.SESSIONS_URL,
+    "testing-service": process.env.TESTING_URL,
+    engine: `http://cip-engine-${domain}-v1.integration.svc.cluster.local:8080`,
+  },
+  deployment: { domain, domainType: "MICRO", temporary: true },
+  micro: { engineLogs: "./engine-logs.ts" },
+});
+```
+
+Reserve a fresh `QIP_TEST_DOMAIN` for the whole run. Adapt the engine URL to your Service
+name and namespace. The runner needs access to routes, `/mcp` and `/metrics`. Enable chain
+metrics on the micro engine. The engine must reach Testing Service and the catalog health
+endpoint. Set `micro.catalogUrl` to the catalog root reachable from the engine if it differs
+from the runner's URL. The suite expects the outbound proxy to generate a UUID for a missing
+`X-Request-Id`. Set `micro.generatedRequestId` to `"absent"` if the header stays absent.
+
+Export a default function of type `ReadEngineLogs` from the module named by `micro.engineLogs`.
+The type is available from `@netcracker/qip-e2e/external`. The function receives
+`{ domain, since }`, where `since` is an ISO timestamp. Return a promise for the engine's
+console lines since that time, including their original levels and request IDs.
+The suite calls the reader before import and again after deployment. Return an empty string
+when the domain has no logs yet. Throw on access or transport errors. The three log checks
+require actual records. The package does not invoke Helm or kubectl to obtain them.
+
+Run `npx playwright test --project=runtime-micro` with dependencies enabled. The suite
+checks the three running services, deploys the micro corpus, verifies mocked and real
+outbound calls, then runs the same runtime scenarios as the reference micro project.
+The seed records each import in the run's `owned/.e2e-k8s-micro-corpus.json`. Teardown checks
+the recorded names and IDs against the catalog. It removes only confirmed creations, including
+those in a partial response (HTTP 207). If the catalog still holds an unconfirmed item,
+teardown fails and keeps the file for review. When `importInFlight` is true, the catalog
+may still commit the IDs in `pendingImport`. Keep the journal even if a first lookup
+finds none of them. Check the catalog again after the import finishes.
+Teardown clears logging only for chains whose settings the seed started to write. It removes
+the placeholder variable only if the seed started to write it. Once the seed starts the bulk
+deployment, teardown also removes the temporary domain and waits for its runtime entries to
+disappear before checking sessions. If the response arrives, `bulk.created` lists the chain
+IDs the catalog accepted. A missing response leaves `bulk` empty. The seed never retries the deployment.
+
+If the credentials provider fails during route checks, the seed stops immediately. The protected
+report lists counts for unconfirmed imports, ownership mismatches and failed removals. Open the
+`owned/` file next to the report to identify the resources.
+
+If the runner stops abruptly, keep the stand reserved until you have checked it. Save a copy
+of `owned/` outside the pod if you need it to survive pod loss. Confirm that the run ended
+and no later run has reused the stand. Match chain and service names as well as IDs. Check
+the domain, deployment IDs and snapshot IDs in the catalog against the live runtime.
+Remove a whole domain only if you can confirm that the interrupted run owned it exclusively.
+Wait for its deployments to disappear, then check for sessions from scheduled chains.
+If you cannot establish ownership, leave the resources for the stand operator to review.
 
 ## Run the reference projects on an existing deployment
 
@@ -275,7 +391,10 @@ Use `catalog`, `engine`, `sessions`, and `testingService` with their correspondi
 `services` entries. The `folder` fixture creates an owned folder only when a test requests it. For a browser
 project, set `ui` and import `loadExternalUiFixtures` to use the configured UI login and page guard.
 Supply the Catalog URL for projects that request the `catalog` or `folder` fixture.
-The root export supports standalone fixtures configured through `use.qip`. Import case
+The root export supports standalone fixtures configured through `use.qip`. When
+`use.qip.deployment.temporary` is true, run with `--workers=1` so that only one worker
+owns the domain. The root fixture keeps unresolved deployments under
+`.qip-e2e/runs/<run>/owned/` in the working directory. Import case
 registrations from `@netcracker/qip-e2e/suites` and page objects from `@netcracker/qip-e2e/pages`.
 
 ## Run the full suite

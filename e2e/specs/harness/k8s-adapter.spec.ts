@@ -16,6 +16,7 @@ import path from "node:path";
 import { expect } from "@playwright/test";
 import { platformTest as test } from "./platform-test.js";
 import { K8sEnv, MICRO_LOG_HEAD_BYTES, recordedMicroDomain, type Kubectl } from "../../env/k8s.js";
+import { runStateFile } from "../../env/external-settings.js";
 import { readingOfTop } from "../../env/k8s-observer.js";
 import {
   restartStamp,
@@ -43,7 +44,7 @@ import { OVERLAY_READY_TIMEOUT } from "../../env/overlays.js";
 import { targetSetup } from "../../env/target-setup.js";
 import type { Overlay } from "../../env/index.js";
 import { URL_OVERRIDES, withEnv } from "../../support/with-env.js";
-import { projectCorpus } from "../../support/corpus.js";
+import { projectCorpus, readCorpusState, seedChain } from "../../support/corpus.js";
 import { BROKER_PROJECTS, K8S_PROJECTS, MICRO_BROKER_PROJECTS } from "./projects.js";
 import type { Catalog } from "../../support/catalog.js";
 import { deleteDomain, deployToDomain, dispatchToDomain, tokenedDomain } from "../../support/deployable.js";
@@ -536,6 +537,45 @@ test.describe("k8s adapter", () => {
       });
     });
 
+    function standaloneCorpus(file: string, runToken: string) {
+      const settings = { run: "report-id", micro: { runToken } };
+      fs.writeFileSync(file, JSON.stringify({ run: "ab12cd", domain: "own", chains: [], services: [] }));
+      return withEnv({ QIP_E2E_EXTERNAL: JSON.stringify(settings) }, () =>
+        readCorpusState({ engineKind: "micro", microDomainState: file }));
+    }
+
+    test("standalone micro accepts the fixture token", ({}, info) => {
+      expect(standaloneCorpus(info.outputPath("micro.json"), "ab12cd").run).toBe("ab12cd");
+    });
+
+    test("standalone micro rejects a stale fixture token", ({}, info) => {
+      expect(() => standaloneCorpus(info.outputPath("micro.json"), "cd34ab")).toThrow(/ab12cd.*cd34ab/);
+    });
+
+    test("external runs use their state directory", ({}, info) => {
+      const stateDir = info.outputPath("state");
+      withEnv({ QIP_E2E_EXTERNAL: JSON.stringify({ run: "other1", stateDir }) }, () => {
+        expect(runStateFile("own-micro-corpus.json")).toBe(path.join(stateDir, "own-micro-corpus.json"));
+      });
+    });
+
+    test("external runs reject a different corpus token", ({}, info) => {
+      const file = info.outputPath("micro.json");
+      fs.writeFileSync(file, JSON.stringify({ run: "run2", domain: "own", chains: [], services: [] }));
+      withEnv({ QIP_E2E_EXTERNAL: JSON.stringify({ run: "other1" }) }, () => {
+        expect(() => readCorpusState({ engineKind: "micro", microDomainState: file })).toThrow(/run2.*other1/);
+      });
+    });
+
+    test("the full suite uses its fixture token before the report ID", ({}, info) => {
+      const file = info.outputPath("micro.json");
+      fs.writeFileSync(file, JSON.stringify({ run: "run2", domain: "own", chains: [], services: [] }));
+      const settings = { run: "other1", full: { runToken: "run2" } };
+      withEnv({ QIP_E2E_EXTERNAL: JSON.stringify(settings) }, () => {
+        expect(readCorpusState({ engineKind: "micro", microDomainState: file }).run).toBe("run2");
+      });
+    });
+
     test("a micro project reads its domain from its state file", () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-micro-state-"));
       try {
@@ -548,7 +588,11 @@ test.describe("k8s adapter", () => {
           expect(targetSetup("k8s").createEnv("micro", state).engineUrl()).toBe(ownEngine);
         });
 
-        const micro = projectCorpus({ engineKind: "micro", microDomainState: state });
+        const use = { engineKind: "micro", microDomainState: state } as const;
+        const corpus = readCorpusState(use);
+        expect(corpus.run).toBe("run2");
+        expect(seedChain(corpus, "http-echo").id).toBe("c1");
+        const micro = projectCorpus(use);
         expect(micro.chains).toEqual(chains);
         expect(micro.domain).toBe("e2e-run2-own");
         // A chain with no HTTP route; a spec that lists the corpus meets it on both engines.

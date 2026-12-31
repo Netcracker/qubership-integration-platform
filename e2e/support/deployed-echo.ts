@@ -1,9 +1,10 @@
 import { expect, type APIRequestContext } from "@playwright/test";
-import { fail, type Catalog, type DomainType } from "./catalog.js";
+import { fail, type Catalog } from "./catalog.js";
 import { createDeployableChain, MARKER_HEADER } from "./chain-builder.js";
 import { callChain, hasTrace, isSettled, SESSION_TIMEOUT, Sessions, trace } from "./sessions.js";
 import { waitForFirstRecording } from "./recording.js";
 import { assertExternalAuthorized, inAuthPhase } from "../env/external-auth.js";
+import { connectionFailed, deployTestChain, type RemoveDeployment, type TestDeployment } from "./test-deployment.js";
 import { ownResource } from "./owned-resources.js";
 import type { EchoChain } from "../suites/types.js";
 
@@ -12,7 +13,7 @@ interface EchoOptions {
   parentId: string;
   marker: string;
   url: string;
-  deployment: { domain: string; domainType?: DomainType };
+  deployment: TestDeployment;
   timeout: number;
   sessionsBase: string;
   legacyRouteProbe?: boolean;
@@ -25,7 +26,11 @@ export async function waitForEchoRoute(
   timeout: number,
 ): Promise<void> {
   await expect.poll(async () => {
-    const response = await engine.get(url);
+    const response = await engine.get(url, { timeout: Math.min(timeout, 5_000) }).catch((error: unknown) => {
+      if (connectionFailed(error)) return;
+      throw error;
+    });
+    if (!response) return "unreachable";
     try {
       assertExternalAuthorized(response.status(), "engine");
       return response.status();
@@ -45,13 +50,12 @@ export async function withDeployedEcho(
   const { name, parentId, marker, url, deployment, timeout, sessionsBase } = options;
   const chain = await inAuthPhase("setup", () =>
     createDeployableChain(catalog, { name, parentId, contextPath: name, marker }));
-  let deploymentRequested = false;
+  let remove: RemoveDeployment | undefined;
   await ownResource({ kind: "chain", id: chain.id }, async () => {
     await inAuthPhase("setup", async () => {
       await catalog.saveLoggingProperties(chain.id, { sessionsLoggingLevel: "DEBUG" });
       const snapshot = await catalog.createSnapshot(chain.id);
-      deploymentRequested = true;
-      await catalog.deploy(chain.id, snapshot.id, deployment.domain, deployment.domainType);
+      remove = await deployTestChain(catalog, chain.id, snapshot.id, deployment, timeout, marker);
       if (options.legacyRouteProbe) {
         await expect(async () => {
           const response = await engine.post(url, { data: { ping: "ready" }, headers: { "Content-Type": "application/json" } });
@@ -87,8 +91,7 @@ export async function withDeployedEcho(
     await use({ id: chain.id, url, marker, markerHeader: MARKER_HEADER });
   }, async () => {
     try {
-      if (deploymentRequested) {
-        await catalog.undeployAll(chain.id);
+      await remove?.(async () => {
         if (options.legacyRouteProbe) {
           await expect(async () => {
             const response = await engine.post(url, { data: {} });
@@ -97,7 +100,7 @@ export async function withDeployedEcho(
         } else {
           await waitForEchoRoute(engine, url, 404, timeout);
         }
-      }
+      });
     } finally {
       try { await catalog.deleteLoggingProperties(chain.id); } finally {
         const url = `${sessionsBase}/v1/sessions/chains`;
