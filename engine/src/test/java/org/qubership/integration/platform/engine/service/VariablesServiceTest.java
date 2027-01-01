@@ -19,13 +19,22 @@ import org.qubership.integration.platform.engine.model.deployment.update.RouteTy
 import org.qubership.integration.platform.engine.service.deployment.processing.actions.context.before.RegisterRoutesInControlPlaneAction;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -108,6 +117,82 @@ class VariablesServiceTest {
     @Test
     void shouldReturnNullForNullInput() {
         assertNull(service().injectVariables(null));
+    }
+
+    @Test
+    void shouldInjectBeforeVariablesAreLoaded() {
+        VariablesService service = service();
+
+        assertEquals("plain", service.injectVariables("plain"));
+        assertEquals("fallback", service.injectVariables("#{missing:-fallback}"));
+    }
+
+    @Test
+    void shouldNotBlockVariablesUpdateWhileInjectionIsRunning() throws Exception {
+        when(namespaceProvider.getNamespace()).thenReturn("namespace-a");
+        VariablesService service = service();
+        Map<String, String> variables = new HashMap<>();
+        for (int i = 0; i < 100; i++) {
+            variables.put("empty" + i, "");
+        }
+        service.updateCommonVariables(variables);
+        String text = "lorem ipsum dolor sit amet ".repeat(10_000);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch readerStarted = new CountDownLatch(1);
+            Future<String> reader = executor.submit(() -> {
+                readerStarted.countDown();
+                return service.injectVariables(text);
+            });
+            readerStarted.await();
+            Thread.sleep(50);
+
+            executor.submit(() -> service.updateCommonVariables(new HashMap<>(Map.of("host", "example.org"))))
+                    .get(10, TimeUnit.SECONDS);
+
+            assertFalse(reader.isDone());
+            reader.get(60, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void shouldInjectConsistentVariablesWhileVariablesAreUpdated() throws Exception {
+        when(namespaceProvider.getNamespace()).thenReturn("namespace-a");
+        VariablesService service = service();
+        service.updateCommonVariables(new HashMap<>(Map.of("X", "v0", "Y", "v0")));
+        AtomicBoolean stop = new AtomicBoolean();
+
+        ExecutorService executor = Executors.newFixedThreadPool(5);
+        try {
+            List<Future<Integer>> readers = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                readers.add(executor.submit(() -> {
+                    int reads = 0;
+                    while (!stop.get()) {
+                        String[] parts = service.injectVariables("#{X}-#{Y}").split("-");
+                        assertEquals(parts[0], parts[1]);
+                        reads++;
+                    }
+                    return reads;
+                }));
+            }
+            executor.submit(() -> {
+                for (int i = 1; i <= 2000; i++) {
+                    service.updateCommonVariables(new HashMap<>(Map.of("X", "v" + i, "Y", "v" + i)));
+                }
+            }).get(60, TimeUnit.SECONDS);
+            stop.set(true);
+
+            for (Future<Integer> reader : readers) {
+                assertTrue(reader.get(10, TimeUnit.SECONDS) > 0);
+            }
+            assertEquals("v2000-v2000", service.injectVariables("#{X}-#{Y}"));
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @ParameterizedTest

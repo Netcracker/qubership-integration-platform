@@ -398,7 +398,7 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
             String elementId) {
         ChainRuntimeProperties runtimeProperties = chainRuntimePropertiesService.getRuntimeProperties(exchange);
         LogLoggingLevel logLoggingLevel = runtimeProperties.getLogLoggingLevel();
-        if (!logLoggingLevel.isWarnLevel()) {
+        if (!logLoggingLevel.isWarnLevel() || !isRetryIteration(exchange, elementId)) {
             return;
         }
 
@@ -409,6 +409,12 @@ public abstract class AbstractChainLogger extends AbstractTruncatedFieldLogger {
                     retryParameters.interval(), retryParameters.count() - retryParameters.iteration(),
                     exception != null ? exception.getMessage() : "");
         }
+    }
+
+    private boolean isRetryIteration(Exchange exchange, String elementId) {
+        Object iteration = exchange.getProperties()
+                .getOrDefault(IdentifierUtils.getServiceCallRetryIteratorPropertyName(elementId), 0);
+        return !"0".equals(String.valueOf(iteration));
     }
 
     private static record RetryParameters(int count, int interval, int iteration, boolean enable) {

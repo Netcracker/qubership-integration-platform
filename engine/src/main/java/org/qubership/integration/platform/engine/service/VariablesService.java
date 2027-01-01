@@ -39,8 +39,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.ReadWriteLock;
-import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -56,18 +54,14 @@ public class VariablesService {
     private static final String SECRET_VARIABLE_SEPARATOR = ":";
     public static final String NAMESPACE_VARIABLE = "namespace";
 
-    private final ReadWriteLock lock = new ReentrantReadWriteLock();
-
     private final ApplicationEventPublisher applicationEventPublisher;
     private final KubeOperator operator;
     private final NamespaceProvider namespaceProvider;
 
-    private Map<String, String> commonVariables = Collections.emptyMap();
-    private Map<String, String> securedVariables = Collections.emptyMap();
-    private Map<String, String> mergedVariables = Collections.emptyMap();
+    private volatile Map<String, String> commonVariables = Collections.emptyMap();
+    private volatile Map<String, String> securedVariables = Collections.emptyMap();
 
-    private StringSubstitutor substitutor;
-    private StringSubstitutor substitutorEscaped;
+    private volatile Snapshot snapshot = buildSnapshot(Collections.emptyMap());
 
     private boolean isInitialSecuredEvent = true;
     private boolean isInitialCommonEvent = true;
@@ -96,45 +90,37 @@ public class VariablesService {
             return null;
         }
 
-        lock.readLock().lock();
-        try {
-            // remove empty properties in components
-            for (Map.Entry<String, String> entry : mergedVariables.entrySet()) {
-                if (entry.getValue().trim().isEmpty()) {
-                    text = text
-                        .replaceAll("(&amp;)?[a-zA-Z0-9_-]+=#?\\{" + entry.getKey() + "\\}", "");
-                }
-            }
+        Snapshot current = snapshot;
 
-            Matcher matcher = VARIABLE_PATTERN.matcher(text);
-            while (matcher.find()) {
-                String expression = matcher.group(1);
-                if (!expression.contains(StringSubstitutor.DEFAULT_VAR_DEFAULT)
-                        && mergedVariables.get(expression) == null) {
-                    throw new DeploymentRetriableException(
-                        "Couldn't resolve variables. " + matcher.group(0) + " variable doesn't exist");
-                }
+        // remove empty properties in components
+        for (Map.Entry<String, String> entry : current.variables().entrySet()) {
+            if (entry.getValue().trim().isEmpty()) {
+                text = text
+                    .replaceAll("(&amp;)?[a-zA-Z0-9_-]+=#?\\{" + entry.getKey() + "\\}", "");
             }
-
-            // substitute variables
-            // #{var}
-            if (!escapeDesignTimeVariables) {
-                text = substitutor.replace(text);
-            } else {
-                text = substitutorEscaped.replace(text);
-            }
-
-        } finally {
-            lock.readLock().unlock();
         }
 
-        return text;
+        Matcher matcher = VARIABLE_PATTERN.matcher(text);
+        while (matcher.find()) {
+            String expression = matcher.group(1);
+            if (!expression.contains(StringSubstitutor.DEFAULT_VAR_DEFAULT)
+                    && current.variables().get(expression) == null) {
+                throw new DeploymentRetriableException(
+                    "Couldn't resolve variables. " + matcher.group(0) + " variable doesn't exist");
+            }
+        }
+
+        // substitute variables
+        // #{var}
+        return escapeDesignTimeVariables
+            ? current.substitutorEscaped().replace(text)
+            : current.substitutor().replace(text);
     }
 
     public void injectVariablesToExchangeProperties(Map<String, Object> properties) {
         ((MergedVariablesMap<String, Object>) properties.computeIfAbsent(
                 CamelConstants.Properties.VARIABLES_PROPERTY_MAP_NAME, k -> new MergedVariablesMap<String, Object>()))
-                .putAll(mergedVariables);
+                .putAll(snapshot.variables());
     }
 
     public void refreshSecuredVariables() {
@@ -196,22 +182,20 @@ public class VariablesService {
         return securedVariables;
     }
 
-    private void mergeVariables() {
-        lock.writeLock().lock();
-        try {
-            // merge variables
-            mergedVariables = new MergedVariablesMap<>();
-            mergedVariables.putAll(commonVariables);
-            mergedVariables.putAll(securedVariables);
+    private synchronized void mergeVariables() {
+        Map<String, String> mergedVariables = new MergedVariablesMap<>();
+        mergedVariables.putAll(commonVariables);
+        mergedVariables.putAll(securedVariables);
+        snapshot = buildSnapshot(mergedVariables);
+    }
 
-            // build substitutors
-            substitutor = buildSubst(mergedVariables, "#{");
-            Map<String, String> variablesToEscape = new HashMap<>(mergedVariables);
-            variablesToEscape.forEach((k, v) -> variablesToEscape.replace(k, StringEscapeUtils.escapeXml10(v)));
-            substitutorEscaped = buildSubst(variablesToEscape, "#{");
-        } finally {
-            lock.writeLock().unlock();
-        }
+    private Snapshot buildSnapshot(Map<String, String> mergedVariables) {
+        Map<String, String> variablesToEscape = new HashMap<>(mergedVariables);
+        variablesToEscape.forEach((k, v) -> variablesToEscape.replace(k, StringEscapeUtils.escapeXml10(v)));
+        return new Snapshot(
+            mergedVariables,
+            buildSubst(mergedVariables, "#{"),
+            buildSubst(variablesToEscape, "#{"));
     }
 
     private StringSubstitutor buildSubst(Map<String, String> variables, String prefix) {
@@ -222,6 +206,12 @@ public class VariablesService {
             .setDisableSubstitutionInValues(true)
             .setEnableSubstitutionInVariables(false);
         return substitutor;
+    }
+
+    private record Snapshot(
+        Map<String, String> variables,
+        StringSubstitutor substitutor,
+        StringSubstitutor substitutorEscaped) {
     }
 
     public boolean hasVariableReferences(String text) {
