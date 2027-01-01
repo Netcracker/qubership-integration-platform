@@ -754,7 +754,7 @@ public class CamelDebugger extends DefaultDebugger {
         switch (elementType) {
             case SERVICE_CALL:
                 if (CamelNames.REQUEST_ATTEMPT_STEP_PREFIX.equals(stepName)) {
-                    if (logLoggingLevel.isWarnLevel()) {
+                    if (logLoggingLevel.isWarnLevel() && isRetryIteration(exchange, elementId)) {
                         chainLogger.logRetryRequestAttempt(exchange, getElementRetryProperties(dbgProperties, elementId), elementId);
                     }
                 }
@@ -919,6 +919,11 @@ public class CamelDebugger extends DefaultDebugger {
             exchange.setProperty(CamelConstants.Properties.CHAIN_TIMED_OUT, true);
             exchange.setException(exception);
         }
+    }
+
+    private boolean isRetryIteration(Exchange exchange, String elementId) {
+        Object iteration = exchange.getProperty(IdentifierUtils.getServiceCallRetryIteratorPropertyName(elementId));
+        return iteration != null && !"0".equals(String.valueOf(iteration));
     }
 
     private ElementRetryProperties getElementRetryProperties(CamelDebuggerProperties dbgProperties, String elementId) {

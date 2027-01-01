@@ -738,6 +738,64 @@ class ChainLoggerTest {
     }
 
     @Test
+    void logRetryRequestAttemptShouldResolveRetryVariablesOnlyOnRetry() {
+        TracingService tracing = mock(TracingService.class);
+        @SuppressWarnings("unchecked")
+        Instance<OriginatingBusinessIdProvider> inst = mock(Instance.class);
+        PayloadExtractor payloadExtractor = mock(PayloadExtractor.class);
+        ChainRuntimePropertiesService chainRuntimePropertiesService = mock(ChainRuntimePropertiesService.class);
+        VariablesService variablesService = mock(VariablesService.class);
+
+        CamelContext camelContext = mock(CamelContext.class);
+        Route route = mock(Route.class);
+        Registry registry = mock(Registry.class);
+
+        ServiceCallInfo serviceCallInfo = ServiceCallInfo.builder().retryCount("3").retryDelay("100").build();
+
+        try (MockedStatic<InjectUtil> inject = mockStatic(InjectUtil.class);
+             MockedStatic<IdentifierUtils> ids = mockStatic(IdentifierUtils.class)) {
+
+            inject.when(() -> InjectUtil.injectOptional(inst)).thenReturn(Optional.empty());
+
+            ids.when(() -> IdentifierUtils.getServiceCallRetryIteratorPropertyName("el")).thenReturn("it");
+            ids.when(() -> IdentifierUtils.getServiceCallRetryPropertyName("el")).thenReturn("en");
+
+            when(camelContext.getRoute("r1")).thenReturn(route);
+            when(route.getGroup()).thenReturn("group-1");
+            when(route.getCamelContext()).thenReturn(camelContext);
+            when(camelContext.getRegistry()).thenReturn(registry);
+            when(registry.lookupByNameAndType("ServiceCallInfo-el", ServiceCallInfo.class))
+                    .thenReturn(serviceCallInfo);
+
+            ChainRuntimeProperties warnProperties = ChainRuntimeProperties.builder()
+                    .logLoggingLevel(LogLoggingLevel.WARN)
+                    .build();
+
+            ChainLogger logger = new ChainLogger(tracing, inst, payloadExtractor,
+                    chainRuntimePropertiesService, variablesService);
+
+            Exchange firstAttempt = mock(Exchange.class);
+            when(firstAttempt.getProperties()).thenReturn(new HashMap<>(Map.of("it", 0, "en", "true")));
+            lenient().when(firstAttempt.getFromRouteId()).thenReturn("r1");
+            lenient().when(firstAttempt.getContext()).thenReturn(camelContext);
+            when(chainRuntimePropertiesService.getRuntimeProperties(firstAttempt)).thenReturn(warnProperties);
+            logger.logRetryRequestAttempt(firstAttempt, "el");
+
+            verifyNoInteractions(variablesService);
+
+            Exchange retry = mock(Exchange.class);
+            when(retry.getProperties()).thenReturn(new HashMap<>(Map.of("it", 1, "en", "true")));
+            when(retry.getFromRouteId()).thenReturn("r1");
+            when(retry.getContext()).thenReturn(camelContext);
+            when(chainRuntimePropertiesService.getRuntimeProperties(retry)).thenReturn(warnProperties);
+            logger.logRetryRequestAttempt(retry, "el");
+
+            verify(variablesService).injectVariables("3");
+            verify(variablesService).injectVariables("100");
+        }
+    }
+
+    @Test
     void logHTTPExchangeFinishedShouldCoverNodeIdNullAndExternalErrorCodeBranch() {
         TracingService tracing = mock(TracingService.class);
         @SuppressWarnings("unchecked")

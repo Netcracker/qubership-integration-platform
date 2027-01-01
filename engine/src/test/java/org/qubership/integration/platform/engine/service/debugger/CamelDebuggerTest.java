@@ -12,6 +12,9 @@ import org.apache.camel.spi.CamelEvent.StepStartedEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -26,6 +29,7 @@ import org.qubership.integration.platform.engine.model.constants.CamelNames;
 import org.qubership.integration.platform.engine.model.deployment.properties.CamelDebuggerProperties;
 import org.qubership.integration.platform.engine.model.deployment.properties.DeploymentRuntimeProperties;
 import org.qubership.integration.platform.engine.model.deployment.update.DeploymentInfo;
+import org.qubership.integration.platform.engine.model.logging.ElementRetryProperties;
 import org.qubership.integration.platform.engine.model.logging.LogLoggingLevel;
 import org.qubership.integration.platform.engine.model.logging.SessionLogDetails;
 import org.qubership.integration.platform.engine.model.logging.SessionsLoggingLevel;
@@ -42,6 +46,7 @@ import org.qubership.integration.platform.engine.service.debugger.sessions.Sessi
 import org.qubership.integration.platform.engine.service.debugger.tracing.TracingService;
 import org.qubership.integration.platform.engine.service.debugger.util.PayloadExtractor;
 import org.qubership.integration.platform.engine.util.CheckpointUtils;
+import org.qubership.integration.platform.engine.util.IdentifierUtils;
 
 import java.util.Deque;
 import java.util.Map;
@@ -310,12 +315,45 @@ class CamelDebuggerTest {
     @Test
     void logAfterStepFinishedShouldLogRetryAttemptForServiceCallOnWarnLevel() {
         Exchange exchange = createExchange();
+        exchange.setProperty(IdentifierUtils.getServiceCallRetryIteratorPropertyName("elem-1"), 1);
         when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.WARN);
 
         debugger.logAfterStepFinished(exchange, dbgProperties, CamelNames.REQUEST_ATTEMPT_STEP_PREFIX, "elem-1",
                 ChainElementType.SERVICE_CALL);
 
         verify(chainLogger).logRetryRequestAttempt(any(), any(), eq("elem-1"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0"})
+    @NullSource
+    void logAfterStepFinishedShouldNotResolveRetryPropertiesBeforeFirstRetry(String iteration) {
+        Exchange exchange = createExchange();
+        if (iteration != null) {
+            exchange.setProperty(IdentifierUtils.getServiceCallRetryIteratorPropertyName("elem-1"), iteration);
+        }
+        when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.WARN);
+
+        debugger.logAfterStepFinished(exchange, dbgProperties, CamelNames.REQUEST_ATTEMPT_STEP_PREFIX, "elem-1",
+                ChainElementType.SERVICE_CALL);
+
+        verify(variablesService, never()).injectVariables(any());
+        verify(chainLogger, never()).logRetryRequestAttempt(any(), any(), any());
+    }
+
+    @Test
+    void logAfterStepFinishedShouldResolveRetryPropertiesOnRetry() {
+        Exchange exchange = createExchange();
+        exchange.setProperty(IdentifierUtils.getServiceCallRetryIteratorPropertyName("elem-1"), 2);
+        when(runtimeProperties.getLogLoggingLevel()).thenReturn(LogLoggingLevel.WARN);
+        when(dbgProperties.getElementProperty("elem-1")).thenReturn(Map.of("retryCount", "3", "retryDelay", "100"));
+        when(variablesService.injectVariables("3")).thenReturn("3");
+        when(variablesService.injectVariables("100")).thenReturn("100");
+
+        debugger.logAfterStepFinished(exchange, dbgProperties, CamelNames.REQUEST_ATTEMPT_STEP_PREFIX, "elem-1",
+                ChainElementType.SERVICE_CALL);
+
+        verify(chainLogger).logRetryRequestAttempt(any(), eq(new ElementRetryProperties("3", "100")), eq("elem-1"));
     }
 
     @Test

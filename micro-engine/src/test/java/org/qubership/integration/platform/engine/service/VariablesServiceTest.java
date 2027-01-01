@@ -21,9 +21,16 @@ import org.qubership.integration.platform.engine.metadata.RouteType;
 import org.qubership.integration.platform.engine.model.constants.CamelConstants;
 import org.qubership.integration.platform.engine.testutils.DisplayNameUtils;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -238,6 +245,83 @@ class VariablesServiceTest {
         registration.registerRoutes(List.of(route));
 
         verify(controlPlane).postEgressGatewayRoutes(argThat(posted -> resolved.equals(posted.getPath())));
+    }
+
+    @Test
+    void shouldNotBlockVariablesUpdateWhileInjectionIsRunning() throws Exception {
+        VariablesService service = service(false);
+        when(applicationConfiguration.getNamespace()).thenReturn("namespace-a");
+        Map<String, String> variables = new HashMap<>();
+        for (int i = 0; i < 100; i++) {
+            variables.put("empty" + i, "");
+        }
+        stubCommonVariables(variables);
+        service.refreshCommonVariables();
+        String text = "lorem ipsum dolor sit amet ".repeat(10_000);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch readerStarted = new CountDownLatch(1);
+            Future<String> reader = executor.submit(() -> {
+                readerStarted.countDown();
+                return service.injectVariables(text);
+            });
+            readerStarted.await();
+            Thread.sleep(50);
+
+            stubCommonVariables(Map.of("host", "example.org"));
+            executor.submit(service::refreshCommonVariables).get(10, TimeUnit.SECONDS);
+
+            assertFalse(reader.isDone());
+            reader.get(60, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void shouldInjectConsistentVariablesWhileVariablesAreUpdated() throws Exception {
+        VariablesService service = service(false);
+        when(applicationConfiguration.getNamespace()).thenReturn("namespace-a");
+        AtomicBoolean stop = new AtomicBoolean();
+        int[] version = {0};
+        doAnswer(invocation -> {
+            Consumer<Map<String, String>> consumer = invocation.getArgument(0);
+            String value = "v" + version[0];
+            consumer.accept(new HashMap<>(Map.of("X", value, "Y", value)));
+            return null;
+        }).when(commonVariablesUpdateGetter).checkForUpdates(any());
+        service.refreshCommonVariables();
+
+        ExecutorService executor = Executors.newFixedThreadPool(5);
+        try {
+            List<Future<Integer>> readers = new ArrayList<>();
+            for (int i = 0; i < 4; i++) {
+                readers.add(executor.submit(() -> {
+                    int reads = 0;
+                    while (!stop.get()) {
+                        String[] parts = service.injectVariables("#{X}-#{Y}").split("-");
+                        assertEquals(parts[0], parts[1]);
+                        reads++;
+                    }
+                    return reads;
+                }));
+            }
+            executor.submit(() -> {
+                for (int i = 1; i <= 2000; i++) {
+                    version[0] = i;
+                    service.refreshCommonVariables();
+                }
+            }).get(60, TimeUnit.SECONDS);
+            stop.set(true);
+
+            for (Future<Integer> reader : readers) {
+                assertTrue(reader.get(10, TimeUnit.SECONDS) > 0);
+            }
+            assertEquals("v2000-v2000", service.injectVariables("#{X}-#{Y}"));
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     private VariablesService serviceWithVariables() {
